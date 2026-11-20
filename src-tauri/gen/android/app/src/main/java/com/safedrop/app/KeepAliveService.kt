@@ -24,6 +24,7 @@ import java.net.Socket
 import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -134,9 +135,35 @@ class RingWatcher(private val ctx: Context) {
     private const val READ_TIMEOUT_MS = 200_000
     private const val PING_MS = 25_000L
 
+    /** Ключ звонка из уведомления сторожа: его сверяет mobile.rs (watch_token_ok). */
+    private const val RING_TOKEN = "call-ring.json"
+
     /** Отказ от звонка из уведомления (CallActionReceiver). */
     @JvmStatic
     fun decline(ip: String): Boolean = current?.send(JSONObject().put("t", "ring").put("to", ip.removePrefix("sd-")).put("state", "decline")) ?: false
+
+    /** Звонок кончился — его ключ больше не нужен. */
+    @JvmStatic
+    fun forgetToken(ctx: Context) {
+      try { File(ctx.filesDir, RING_TOKEN).delete() } catch (e: Exception) {}
+    }
+
+    /**
+     * Одноразовый ключ звонка для «Ответить». Сам SafeDrop закрыт и звонка не
+     * видел, поэтому ключ лежит в закрытой папке приложения (не в тех, что
+     * открыты через FileProvider): «Ответить» запустит SafeDrop, и mobile.rs
+     * примет звонок, только если ключ из уведомления совпадёт с этим.
+     */
+    fun newToken(ctx: Context, ip: String): String {
+      val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+      val nonce = bytes.joinToString("") { "%02x".format(it) }
+      try {
+        val tmp = File(ctx.filesDir, "$RING_TOKEN.tmp")
+        tmp.writeText(JSONObject().put("ip", ip).put("nonce", nonce).put("at", System.currentTimeMillis()).toString())
+        if (!tmp.renameTo(File(ctx.filesDir, RING_TOKEN))) tmp.delete()
+      } catch (e: Exception) {}
+      return nonce
+    }
 
     /** Процесс самого SafeDrop на экране — тогда звонит он сам. */
     fun mainOnScreen(ctx: Context): Boolean {
@@ -286,11 +313,12 @@ class RingWatcher(private val ctx: Context) {
         Thread {
           try { Thread.sleep(2_500) } catch (e: InterruptedException) { return@Thread }
           if (ringingFrom != from || mainOnScreen(ctx) || callShown(ctx)) return@Thread
-          CallNotifier.show(ctx, ip, who, "Входящий звонок")
+          CallNotifier.show(ctx, ip, newToken(ctx, ip), who, "Входящий звонок")
         }.start()
       }
       "stop" -> if (ringingFrom == from) {
         ringingFrom = ""
+        forgetToken(ctx)
         CallNotifier.missed(ctx, "Пропущенный звонок", ringingName)
       }
     }

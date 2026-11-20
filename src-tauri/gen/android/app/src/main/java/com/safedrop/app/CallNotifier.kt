@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -25,12 +26,20 @@ import android.os.VibratorManager
 // SafeDrop и принимает звонок, «Отклонить» сбрасывает. Само уведомление
 // беззвучное — звук только от Ringer (каналы уведомлений Xiaomi часто глушит).
 // Вызывает Rust (mobile.rs) через JNI и сторож (KeepAliveService.kt).
+//
+// Окно звонок открывает только через закрытый вход ENTRY (activity-alias с
+// exported=false): другие приложения могут открыть MainActivity, но не его,
+// поэтому ни поверх блокировки, ни «Ответить» им не вызвать. «Ответить» несёт
+// ещё и одноразовый ключ звонка (nonce), его сверяет Rust (nativeAnswer).
 object CallNotifier {
   const val CHANNEL = "safedrop_calls_v2"
   private const val OLD_CHANNEL = "safedrop_calls_v1"
   const val MISSED_CHANNEL = "safedrop_missed"
+  /** Закрытый вход в MainActivity для уведомления о звонке (AndroidManifest.xml). */
+  const val ENTRY = "com.safedrop.app.CallEntry"
   const val EXTRA_IP = "sd_call_ip"
   const val EXTRA_ANSWER = "sd_call_answer"
+  const val EXTRA_NONCE = "sd_call_nonce"
   const val ACTION_DECLINE = "com.safedrop.app.DECLINE"
   const val ACTION_STOP_RING = "com.safedrop.app.STOP_RING"
   private const val NOTIFICATION_ID = 4713
@@ -53,16 +62,18 @@ object CallNotifier {
     }
   }
 
-  /** Звонок: звонит всегда; уведомление — только если окна SafeDrop не видно. */
+  /** Звонок: звонит всегда; уведомление — только если окна SafeDrop не видно.
+   *  `nonce` — одноразовый ключ звонка (от mobile.rs или сторожа). */
   @JvmStatic
-  fun show(ctx: Context, ip: String, title: String, text: String) {
+  fun show(ctx: Context, ip: String, nonce: String, title: String, text: String) {
     Ringer.start(ctx)
     if (MainActivity.onScreen) return
     channels(ctx)
-    val open = Intent(ctx, MainActivity::class.java)
+    val open = Intent()
+      .setComponent(ComponentName(ctx.packageName, ENTRY))
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
       .putExtra(EXTRA_IP, ip)
-    val answer = Intent(open).putExtra(EXTRA_ANSWER, true)
+    val answer = Intent(open).putExtra(EXTRA_ANSWER, true).putExtra(EXTRA_NONCE, nonce)
     val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     val openPi = PendingIntent.getActivity(ctx, 10, open, flags)
     val answerPi = PendingIntent.getActivity(ctx, 11, answer, flags)
@@ -201,6 +212,7 @@ class CallActionReceiver : BroadcastReceiver() {
       CallNotifier.ACTION_DECLINE -> {
         Ringer.stop(ctx)
         CallNotifier.cancel(ctx)
+        RingWatcher.forgetToken(ctx)
         val ip = intent.getStringExtra(CallNotifier.EXTRA_IP) ?: return
         val done = goAsync()
         Thread {

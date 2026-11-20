@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Откуда SdAndroidPlugin.openFile может отдать файл другому приложению:
-     «Загрузки/SafeDrop» и папки самого приложения -->
+<!-- Откуда SdAndroidPlugin.openFile может отдать файл другому приложению —
+     те же папки, что разрешает mobile.rs (m_open_file): полученные файлы
+     («Загрузки/SafeDrop» или LoadDrop в папке приложения) и выбранные в
+     SafeDrop (outbox, media). Остальная папка приложения — ключ устройства,
+     чаты, настройки — сюда не входит. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-  <external-path name="downloads" path="Download/" />
-  <external-files-path name="external" path="." />
-  <files-path name="files" path="." />
+  <external-path name="downloads" path="Download/SafeDrop/" />
+  <external-files-path name="loaddrop_ext" path="LoadDrop/" />
+  <files-path name="loaddrop" path="LoadDrop/" />
+  <files-path name="outbox" path="outbox/" />
+  <files-path name="media" path="media/" />
 </paths>
