@@ -144,6 +144,10 @@ const UNAUTH_RATE: f64 = 50.0;
 const UNAUTH_BURST: f64 = 100.0;
 const UNAUTH_RATE_IP: f64 = 10.0;
 const UNAUTH_BURST_IP: f64 = 30.0;
+/// С верной подписью — свой, более высокий лимит на адрес (без общего: чужой
+/// поток без пароля не съедает честным звонкам их запас).
+const SIGNED_RATE_IP: f64 = 30.0;
+const SIGNED_BURST_IP: f64 = 100.0;
 
 struct Bucket {
     tokens: f64,
@@ -170,15 +174,23 @@ impl Bucket {
 struct Limiter {
     global: Bucket,
     per_ip: HashMap<IpAddr, Bucket>,
+    signed_ip: HashMap<IpAddr, Bucket>,
 }
 
 impl Default for Limiter {
     fn default() -> Self {
-        Limiter { global: Bucket::new(UNAUTH_BURST), per_ip: HashMap::new() }
+        Limiter { global: Bucket::new(UNAUTH_BURST), per_ip: HashMap::new(), signed_ip: HashMap::new() }
     }
 }
 
 impl Limiter {
+    fn allow_signed(&mut self, ip: IpAddr) -> bool {
+        if self.signed_ip.len() > 10_000 {
+            self.signed_ip.clear();
+        }
+        self.signed_ip.entry(ip).or_insert_with(|| Bucket::new(SIGNED_BURST_IP)).take(SIGNED_RATE_IP, SIGNED_BURST_IP)
+    }
+
     fn allow(&mut self, ip: IpAddr) -> bool {
         if self.per_ip.len() > 10_000 {
             self.per_ip.clear();
@@ -193,6 +205,8 @@ enum Verdict {
     Pass,
     /// запрос, создающий состояние, — пропустить только в пределах лимита
     Unauth,
+    /// подписано верным действующим паролем TURN — свой лимит на адрес
+    Signed,
     Drop,
 }
 
@@ -249,7 +263,7 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr, secret: Option<&str>) -> Verdict {
         }
         i += 4 + ((len + 3) & !3);
     }
-    if signed { Verdict::Pass } else { Verdict::Unauth }
+    if signed { Verdict::Signed } else { Verdict::Unauth }
 }
 
 /// Подпись запроса (RFC 5389 §15.4) ключом долгосрочных данных TURN:
@@ -257,6 +271,12 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr, secret: Option<&str>) -> Verdict {
 fn mi_ok(pkt: &[u8], mi_at: usize, user: &[u8], mi: &[u8], secret: &str) -> bool {
     use base64::Engine;
     let Ok(user) = std::str::from_utf8(user) else { return false };
+    // имя TURN — время, до которого действуют данные: просроченные не в счёт
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    match user.parse::<u64>() {
+        Ok(until) if until >= now && until <= now + 2 * CRED_TTL.as_secs() => {}
+        _ => return false,
+    }
     let pass = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret.as_bytes()), user.as_bytes());
     let pass = base64::engine::general_purpose::STANDARD.encode(pass.as_ref());
     let key = turn::auth::generate_auth_key(user, REALM, &pass);
@@ -292,6 +312,11 @@ impl Conn for GuardConn {
             let (n, src) = self.sock.recv_from(buf).await?;
             match verdict(&buf[..n], self.public_ip, Some(&self.secret)) {
                 Verdict::Pass => return Ok((n, src)),
+                Verdict::Signed => {
+                    if self.lim.lock().unwrap_or_else(|e| e.into_inner()).allow_signed(src.ip()) {
+                        return Ok((n, src));
+                    }
+                }
                 Verdict::Drop => {}
                 Verdict::Unauth => {
                     if self.lim.lock().unwrap_or_else(|e| e.into_inner()).allow(src.ip()) {
@@ -464,7 +489,8 @@ mod tests {
         let signed = |sec: &str| {
             use base64::Engine;
             use stun::message::{Message, Setter};
-            let user = "1900000000";
+            let user = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 3600).to_string();
+            let user = user.as_str();
             let pass = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, sec.as_bytes()), user.as_bytes());
             let pass = base64::engine::general_purpose::STANDARD.encode(pass.as_ref());
             let mut m = Message::new();
@@ -478,7 +504,7 @@ mod tests {
             stun::fingerprint::FINGERPRINT.add_to(&mut m).unwrap();
             m.raw
         };
-        assert_eq!(verdict(&signed(secret), pubip, Some(secret)), Verdict::Pass);
+        assert_eq!(verdict(&signed(secret), pubip, Some(secret)), Verdict::Signed);
         assert_eq!(verdict(&signed("other"), pubip, Some(secret)), Verdict::Unauth);
         let mut l = Limiter::default();
         let ip: IpAddr = "198.51.100.1".parse().unwrap();
