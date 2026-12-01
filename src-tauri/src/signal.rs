@@ -6,7 +6,7 @@ use crate::state::{AppState, ChatMsg, Group, GroupSyncState, Peer};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader},
+    io::{AsyncWrite, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
 };
 
@@ -287,14 +287,30 @@ fn group_known(gid: &str, groups: &[Group], sync: &GroupSyncState) -> bool {
         || sync.metas.iter().any(|m| m.id == gid)
 }
 
-/// The source is (or was) a member of the group as far as we know.
-fn source_in_group(gid: &str, src: &[String], groups: &[Group], sync: &GroupSyncState) -> bool {
-    let has = |list: &Vec<String>| list.iter().any(|m| src.contains(m));
-    groups.iter().any(|g| g.id == gid && has(&g.members))
-        || sync.deleted.iter().any(|d| d.id == gid && has(&d.members))
-        || sync.departures.iter().any(|d| d.group_id == gid && (src.contains(&d.member_ip) || has(&d.members)))
-        || sync.rejoins.iter().any(|r| r.group_id == gid && (src.contains(&r.member_ip) || has(&r.members)))
+/// The source is a current member of the group (departed members are already
+/// removed from `members`). Past records give no rights: a self-made
+/// departure or rejoin must not turn a stranger into a "member".
+fn current_member(gid: &str, src: &[String], groups: &[Group]) -> bool {
+    groups.iter().any(|g| g.id == gid && g.members.iter().any(|m| src.contains(m)))
 }
+
+/// Group records a contact may see: groups it is a member of, and records about
+/// itself (its own removal, a deleted group it was in). A stranger gets nothing.
+fn sync_for(sync: &GroupSyncState, groups: &[Group], addrs: &[String]) -> GroupSyncState {
+    let mine = |gid: &str| current_member(gid, addrs, groups);
+    GroupSyncState {
+        deleted: sync.deleted.iter().filter(|d| mine(&d.id) || d.members.iter().any(|m| addrs.contains(m))).cloned().collect(),
+        departures: sync.departures.iter().filter(|d| mine(&d.group_id) || addrs.contains(&d.member_ip)).cloned().collect(),
+        rejoins: sync.rejoins.iter().filter(|r| mine(&r.group_id) || addrs.contains(&r.member_ip)).cloned().collect(),
+        metas: sync.metas.iter().filter(|m| mine(&m.id)).cloned().collect(),
+    }
+}
+
+/// Пределы group-sync из сети: записей в кадре, участников в записи и всего
+/// хранимых записей (иначе один кадр раздувал состояние и рассылку).
+const SYNC_IN_MAX: usize = 256;
+const SYNC_MEMBERS_MAX: usize = 256;
+const SYNC_STORED_MAX: usize = 8192;
 
 /// Merge group deletions, departures and re-joins, then relay newly learned
 /// records to the other participants so offline peers converge as well.
@@ -312,16 +328,28 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
         let mut local = state.group_sync.lock().await;
         // checked against the live records: a rejoin accepted earlier in this
         // batch makes its member trusted for the records that follow
-        let trusted = |gid: &str, local: &GroupSyncState| match &src_addrs {
+        let trusted = |gid: &str, _local: &GroupSyncState| match &src_addrs {
             None => true,
-            Some(src) => source_in_group(gid, src, &local_groups, local),
+            Some(src) => current_member(gid, src, &local_groups),
         };
         let unknown = |gid: &str, local: &GroupSyncState| !group_known(gid, &local_groups, local);
-        let is_source = |ip: &str| src_addrs.as_ref().map_or(false, |src| src.iter().any(|a| a == ip));
-        for mut deletion in incoming.deleted {
-            if deletion.id.is_empty() { continue; }
+        let stored = |l: &GroupSyncState| l.deleted.len() + l.departures.len() + l.rejoins.len() + l.metas.len();
+        // новые записи о чужих группах — только пока есть место
+        let room = |gid: &str, l: &GroupSyncState| trusted(gid, l) || stored(l) < SYNC_STORED_MAX;
+        let local_ips: std::collections::HashSet<String> = crate::discovery::my_ips().into_iter().collect();
+        let remote = src_addrs.is_some();
+        let cap = |v: &mut Vec<String>| {
+            v.retain(|m| !m.is_empty() && m.len() <= 128);
+            v.truncate(SYNC_MEMBERS_MAX);
+        };
+        let take = |n: usize| if remote { SYNC_IN_MAX } else { n };
+        let n_del = take(incoming.deleted.len());
+        for mut deletion in incoming.deleted.into_iter().take(n_del) {
+            if deletion.id.is_empty() || deletion.id.len() > 128 { continue; }
             // unknown group: nothing to delete, keep the record so it propagates
             if !trusted(&deletion.id, &local) && !unknown(&deletion.id, &local) { continue; }
+            if !local.deleted.iter().any(|x| x.id == deletion.id) && !room(&deletion.id, &local) { continue; }
+            cap(&mut deletion.members);
             deletion.members.sort();
             deletion.members.dedup();
             if let Some(current) = local.deleted.iter_mut().find(|x| x.id == deletion.id) {
@@ -330,16 +358,19 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
                 current.members.extend(deletion.members);
                 current.members.sort();
                 current.members.dedup();
+                current.members.truncate(SYNC_MEMBERS_MAX);
                 if *current != old { forwarded.deleted.push(current.clone()); }
             } else {
                 local.deleted.push(deletion.clone());
                 forwarded.deleted.push(deletion);
             }
         }
-        for mut departure in incoming.departures {
-            if departure.group_id.is_empty() || departure.member_ip.is_empty() { continue; }
+        let n_dep = take(incoming.departures.len());
+        for mut departure in incoming.departures.into_iter().take(n_dep) {
+            if departure.group_id.is_empty() || departure.member_ip.is_empty() || departure.group_id.len() > 128 || departure.member_ip.len() > 128 { continue; }
             // a member leaves itself, or a member removes someone
-            if !is_source(&departure.member_ip) && !trusted(&departure.group_id, &local) { continue; }
+            if !trusted(&departure.group_id, &local) { continue; }
+            cap(&mut departure.members);
             if local.rejoins.iter().any(|r| r.group_id == departure.group_id && r.member_ip == departure.member_ip && r.joined_at >= departure.left_at) { continue; }
             departure.members.sort();
             departure.members.dedup();
@@ -350,6 +381,7 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
                 current.members.push(current.member_ip.clone());
                 current.members.sort();
                 current.members.dedup();
+                current.members.truncate(SYNC_MEMBERS_MAX);
                 if *current != old { forwarded.departures.push(current.clone()); }
             } else {
                 departure.members.push(departure.member_ip.clone());
@@ -359,10 +391,15 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
                 forwarded.departures.push(departure);
             }
         }
-        for mut rejoin in incoming.rejoins {
-            if rejoin.group_id.is_empty() || rejoin.member_ip.is_empty() { continue; }
-            // added by a member, own rejoin, or an invite to a group we never saw
-            if !is_source(&rejoin.member_ip) && !trusted(&rejoin.group_id, &local) && !unknown(&rejoin.group_id, &local) { continue; }
+        let n_rej = take(incoming.rejoins.len());
+        for mut rejoin in incoming.rejoins.into_iter().take(n_rej) {
+            if rejoin.group_id.is_empty() || rejoin.member_ip.is_empty() || rejoin.group_id.len() > 128 || rejoin.member_ip.len() > 128 { continue; }
+            // added by a current member, or an invite of us to a group we never saw
+            // (a stranger can no longer add itself to someone else's group)
+            let invite = unknown(&rejoin.group_id, &local) && local_ips.contains(&rejoin.member_ip);
+            if !trusted(&rejoin.group_id, &local) && !invite { continue; }
+            cap(&mut rejoin.members);
+            rejoin.name = rejoin.name.chars().take(40).collect();
             if local.departures.iter().any(|d| d.group_id == rejoin.group_id && d.member_ip == rejoin.member_ip && d.left_at >= rejoin.joined_at) { continue; }
             let rejoin_group_id = rejoin.group_id.clone();
             let rejoin_member_ip = rejoin.member_ip.clone();
@@ -378,6 +415,7 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
                 current.members.extend(rejoin.members);
                 current.members.sort();
                 current.members.dedup();
+                current.members.truncate(SYNC_MEMBERS_MAX);
                 if *current != old { forwarded.rejoins.push(current.clone()); }
             } else {
                 local.rejoins.push(rejoin.clone());
@@ -385,10 +423,12 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             }
             local.departures.retain(|d| !(d.group_id == rejoin_group_id && d.member_ip == rejoin_member_ip));
         }
-        for mut meta in incoming.metas {
-            if meta.id.is_empty() { continue; }
+        let n_meta = take(incoming.metas.len());
+        for mut meta in incoming.metas.into_iter().take(n_meta) {
+            if meta.id.is_empty() || meta.id.len() > 128 { continue; }
             // rename/avatar only from members (or for a group new to us)
             if !trusted(&meta.id, &local) && !unknown(&meta.id, &local) { continue; }
+            if !local.metas.iter().any(|x| x.id == meta.id) && !room(&meta.id, &local) { continue; }
             meta.avatar = trim_avatar(&meta.avatar);
             meta.name = meta.name.chars().take(40).collect();
             if let Some(current) = local.metas.iter_mut().find(|x| x.id == meta.id) {
@@ -480,14 +520,32 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             .collect();
         for group in groups_for_metas { targets.extend(group.members.iter().cloned()); }
     }
-    targets.retain(|ip| !ip.is_empty() && !local_ips.contains(ip) && source_ip != Some(ip.as_str()));
+    // рассылаем только знакомым адресам (контакты и участники наших групп),
+    // а не любому списку, пришедшему в записи
+    let known: std::collections::HashSet<String> = {
+        let peers = state.peers.lock().await;
+        let groups = state.groups.lock().await;
+        peers.values().flat_map(|p| std::iter::once(p.ip.clone()).chain(p.ips.iter().cloned()))
+            .chain(groups.iter().flat_map(|g| g.members.iter().cloned()))
+            .collect()
+    };
+    targets.retain(|ip| !ip.is_empty() && known.contains(ip) && !local_ips.contains(ip) && source_ip != Some(ip.as_str()));
     if targets.is_empty() { return; }
     let port = state.settings.lock().await.sig_port;
-    let value = serde_json::json!({"kind":"group-sync", "state":forwarded});
+    let value = std::sync::Arc::new(serde_json::json!({"kind":"group-sync", "state":forwarded}));
+    static SENDS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
+    let sends = SENDS.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(16))).clone();
     for ip in targets {
         let app = app.clone();
         let value = value.clone();
-        tokio::spawn(async move { let _ = crate::quic::send_frame_dual(&app, &ip, port, value, false).await; });
+        let sends = sends.clone();
+        tokio::spawn(async move {
+            let Ok(_permit) = sends.acquire_owned().await else { return };
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                crate::quic::send_frame_dual(&app, &ip, port, (*value).clone(), false),
+            ).await;
+        });
     }
 }
 
@@ -547,7 +605,11 @@ pub(crate) async fn process_frame(
                     s.device_name.clone(),
                 )
             };
-            let group_sync = state.group_sync.lock().await.clone();
+            let group_sync = {
+                let addrs = sender_identity(&state, &ip).await.0;
+                let groups = state.groups.lock().await.clone();
+                sync_for(&state.group_sync.lock().await.clone(), &groups, &addrs)
+            };
             let reply = serde_json::json!({"kind":"hello-reply","nickname":nn,"avatar":av,"device":dev,"file_confirm":true,"chat_ack":true,"watch":true,"version":crate::app_version(),"group_sync":group_sync});
             let mut out = serde_json::to_string(&reply).unwrap_or_default();
             out.push('\n');
@@ -619,9 +681,15 @@ pub(crate) async fn process_frame(
                 }
                 members.retain(|m| !my_ips.contains(m) && !sync.departures.iter().any(|d| d.group_id == gid && d.member_ip == *m));
                 let meta = sync.metas.iter().find(|m| m.id == gid).cloned();
+                let src_addrs = sender_identity(&state, &ip).await.0;
                 {
                     let mut gs = state.groups.lock().await;
                     if let Some(g) = gs.iter_mut().find(|x| x.id == gid) {
+                        // писать в группу и менять её состав может только её участник:
+                        // иначе посторонний, узнав ID, вписывал себя и получал историю
+                        if !g.members.iter().any(|m| src_addrs.contains(m)) {
+                            return Ok(());
+                        }
                         if !group_name.is_empty() {
                             g.name = group_name.clone();
                         }
@@ -744,6 +812,9 @@ pub(crate) async fn process_frame(
                 .map(|g| format!("g:{}", g.id)).collect();
             let mut changed = std::collections::HashSet::new();
             let mut ack_ids = Vec::new();
+            // «свои» сообщения из чужой истории — только чтобы вернуть пустой чат
+            // (после переустановки); иначе контакт вписал бы «твои» слова
+            let mut restoring: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
             // удалённое на своём другом устройстве история контакта не возвращает
             let own_key = crate::own::wire_key(&state, &ip).await;
             {
@@ -767,6 +838,11 @@ pub(crate) async fn process_frame(
                         // Direct chat keys are local IPs; flip the remote copy's perspective.
                         msg.peer = ip.clone();
                         msg.from_me = !msg.from_me;
+                    }
+                    if msg.from_me {
+                        let empty = *restoring.entry(msg.peer.clone())
+                            .or_insert_with(|| chats.get(&msg.peer).map_or(true, |r| r.is_empty()));
+                        if !empty { continue; }
                     }
                     // Delivery state is local to the sender; never inherit it from sync.
                     msg.status.clear();
@@ -1132,8 +1208,7 @@ pub(crate) async fn process_frame(
             // о звонке группы сообщает только её участник
             let src = sender_identity(&state, &ip).await.0;
             let groups: Vec<Group> = state.groups.lock().await.clone();
-            let sync = state.group_sync.lock().await.clone();
-            if !source_in_group(&group, &src, &groups, &sync) {
+            if !current_member(&group, &src, &groups) {
                 return Ok(());
             }
             let _ = app.emit("safedrop-group-call-state", serde_json::json!({
@@ -1390,17 +1465,11 @@ async fn send_frame_one(ip: &str, port: u16, value: serde_json::Value, wait_repl
         return Ok(None);
     }
     let mut reader = BufReader::new(&mut s);
-    let mut buf = Vec::new();
-    let r = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        reader.read_until(b'\n', &mut buf),
-    )
-    .await;
-    match r {
-        Ok(Ok(n)) if n > 0 => {
-            Ok(serde_json::from_slice::<serde_json::Value>(&buf).ok())
-        }
-        _ => Ok(None),
+    // ответ (hello-reply с аватаркой) — не больше входящего кадра: поток без
+    // перевода строки не должен расти в памяти все 5 секунд
+    match crate::quic::read_line_limited(&mut reader, crate::quic::MAX_LINE, std::time::Duration::from_secs(5)).await {
+        Ok(buf) => Ok(serde_json::from_slice::<serde_json::Value>(&buf).ok()),
+        Err(_) => Ok(None),
     }
 }
 
@@ -1614,7 +1683,11 @@ pub async fn announce_to(app: &AppHandle, ip: &str) {
             s.udp_port,
         )
     };
-    let group_sync = state.group_sync.lock().await.clone();
+    let group_sync = {
+        let addrs = sender_identity(&state, ip).await.0;
+        let groups = state.groups.lock().await.clone();
+        sync_for(&state.group_sync.lock().await.clone(), &groups, &addrs)
+    };
     let v = serde_json::json!({"kind":"hello","nickname":nn,"avatar":av,"device":dev,"file_confirm":true,"chat_ack":true,"watch":true,"version":crate::app_version(),"group_sync":group_sync});
     let reply = match send_frame(ip, port, v.clone(), true).await {
         Ok(Some(r)) => Some(r),

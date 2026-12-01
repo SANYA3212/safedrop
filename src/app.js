@@ -2284,6 +2284,16 @@ async function answerIncomingFileOffer(accepted) {
   catch (e) { toast(`Не удалось ответить отправителю: ${e}`, true); }
   showNextIncomingFileOffer();
 }
+// отправитель не дождался ответа: убрать это предложение из окна и очереди
+function expireIncomingFileOffer(id) {
+  const i = incomingFileOffers.findIndex((o) => o.id === id);
+  if (i >= 0) incomingFileOffers.splice(i, 1);
+  if (activeIncomingFileOffer?.id === id) {
+    activeIncomingFileOffer = null;
+    $("#incoming-file-modal").classList.add("hidden");
+    showNextIncomingFileOffer();
+  }
+}
 $("#incoming-file-accept").onclick = () => answerIncomingFileOffer(true);
 $("#incoming-file-reject").onclick = () => answerIncomingFileOffer(false);
 $("#incoming-file-modal").addEventListener("click", (e) => { if (e.target.id === "incoming-file-modal") answerIncomingFileOffer(false); });
@@ -6646,6 +6656,7 @@ try {
   });
   await listen("safedrop-transfers", () => refreshTransfers());
   await listen("safedrop-file-offer", (e) => { incomingFileOffers.push(e.payload); showNextIncomingFileOffer(); playNotifySound(); pingHidden(); });
+  await listen("safedrop-file-offer-expired", (e) => expireIncomingFileOffer(e.payload?.id));
   await listen("safedrop-received", (e) => { toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M20,11H7.83l5.59-5.59L12,4l-8,8,8,8,1.41-1.41L7.83,13H20Z'/></svg> Получен файл: ${e.payload.filename}`); playFileSound(); pingHidden(); refreshTransfers(); });
   await listen("safedrop-cancelled", (e) => { toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M6,6H18V18H6Z'/></svg> Отменено: ${e.payload.filename} (хвост удалён)`); refreshTransfers(); });
   await listen("safedrop-call-offer", async (e) => {
@@ -6852,7 +6863,9 @@ try {
       else { renderStages(); renderShareList(); renderCallStage(); updateBusy(); }
       return;
     }
-    if (views[t.share_id]) { closeView(t.share_id); renderCallStage(); toast("Демонстрация завершена"); }
+    if (t.request) return;
+    // закрыть показ может только тот, кто его ведёт (share_id видят все зрители)
+    if (views[t.share_id] && views[t.share_id].ip === t.ip) { closeView(t.share_id); renderCallStage(); toast("Демонстрация завершена"); }
   });
 } catch {}
 

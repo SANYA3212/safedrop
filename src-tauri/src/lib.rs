@@ -1377,7 +1377,8 @@ async fn apply_update(state: tauri::State<'_, AppState>, path: String, version: 
     let path = run_path.to_string_lossy().to_string();
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().map(|p| p.to_path_buf()).ok_or("no exe dir")?;
-    let script_path = std::env::temp_dir().join("safedrop-update.ps1");
+    // скрипт — рядом с копией установщика, в своей папке со случайным именем
+    let script_path = run_dir.join("safedrop-update.ps1");
     let script = format!(r#"
 $ErrorActionPreference = 'Stop'
 $installer = {installer}
@@ -1415,7 +1416,8 @@ try {{
 }} catch {{
   Write-Log "UPDATE ERROR: $($_.Exception.Message)"
 }} finally {{
-  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+  # своя временная папка: копия установщика и этот скрипт
+  Remove-Item -LiteralPath (Split-Path -Parent $PSCommandPath) -Recurse -Force -ErrorAction SilentlyContinue
 }}
 "#,
         installer = quote_ps(&path),

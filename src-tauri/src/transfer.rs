@@ -4,7 +4,7 @@ use std::{path::{Path, PathBuf}, time::Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::{
     fs::File,
-    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt, BufReader},
+    io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt, BufReader},
 };
 
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
@@ -365,19 +365,25 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
         return true;
     }
 
+    // ключ ответа создаёт получатель: ID из сети можно повторить, и «Принять»
+    // в окне старого предложения разрешило бы другой файл с тем же ID
+    let approval_id = uuid::Uuid::new_v4().to_string();
     let (tx, rx) = tokio::sync::oneshot::channel();
-    state.incoming_file_requests.lock().await.insert(offer.id.clone(), tx);
+    state.incoming_file_requests.lock().await.insert(approval_id.clone(), tx);
     let sender = state.peers.lock().await.get(peer_ip)
         .map(|p| if !p.nickname.is_empty() { p.nickname.clone() } else if !p.name.is_empty() { p.name.clone() } else { peer_ip.to_string() })
         .unwrap_or_else(|| peer_ip.to_string());
     let _ = app.emit("safedrop-file-offer", serde_json::json!({
-        "id": offer.id, "filename": sanitize(&offer.name), "size": offer.size,
+        "id": approval_id, "filename": sanitize(&offer.name), "size": offer.size,
         "peer": peer_ip, "sender": sender,
     }));
     // в Linux через Electron окно показывает Electron (main.rs: focus_main)
     crate::focus_main(app);
     let response = tokio::time::timeout(std::time::Duration::from_secs(120), rx).await;
-    state.incoming_file_requests.lock().await.remove(&offer.id);
+    if state.incoming_file_requests.lock().await.remove(&approval_id).is_some() {
+        // не ответили вовремя: окно этого предложения больше не действует
+        let _ = app.emit("safedrop-file-offer-expired", serde_json::json!({ "id": approval_id }));
+    }
     matches!(response, Ok(Ok(true)))
 }
 
@@ -599,6 +605,11 @@ pub(crate) async fn receive_stream(
             Err(_) if offer.version.is_empty() => update_version(&safe_name).unwrap_or_default(),
             Err(_) => offer.version.clone(),
         };
+        if checked.is_err() {
+            // без верной подписи его всё равно не поставить: на диске не держим
+            let _ = tokio::fs::remove_file(&final_path).await;
+            let _ = tokio::fs::remove_file(crate::updsig::sig_path(&final_path)).await;
+        }
         let _ = app.emit("safedrop-update-offer", serde_json::json!({
             "version": ver, "filename": safe_name,
             "path": final_path.to_string_lossy(),
@@ -713,12 +724,14 @@ async fn send_attempt(
     if require_confirmation || resume {
         let result = {
             let mut reader = BufReader::new(&mut sock);
-            let mut line = String::new();
-            tokio::time::timeout(std::time::Duration::from_secs(130), reader.read_line(&mut line))
-                .await
-                .map_err(|_| SendErr::Fatal("Тайм-аут ожидания подтверждения приёма файла".to_string()))?
-                .map_err(|e| conn_err(format!("Не удалось получить ответ получателя: {e}")))?;
-            serde_json::from_str::<serde_json::Value>(line.trim()).map_err(|e| SendErr::Fatal(format!("Некорректный ответ получателя: {e}")))?
+            // ответ получателя — короткий JSON; поток без перевода строки не копим
+            let line = match crate::quic::read_line_limited(&mut reader, 16 * 1024, std::time::Duration::from_secs(130)).await {
+                Ok(l) => l,
+                Err(e) if e == "read timeout" => return Err(SendErr::Fatal("Тайм-аут ожидания подтверждения приёма файла".to_string())),
+                Err(e) if e == "frame too big" => return Err(SendErr::Fatal("Слишком длинный ответ получателя".to_string())),
+                Err(e) => return Err(conn_err(format!("Не удалось получить ответ получателя: {e}"))),
+            };
+            serde_json::from_slice::<serde_json::Value>(&line).map_err(|e| SendErr::Fatal(format!("Некорректный ответ получателя: {e}")))?
         };
         if result.get("accepted").and_then(|v| v.as_bool()) != Some(true) {
             return Err(SendErr::Fatal("Получатель отклонил приём файла".into()));
