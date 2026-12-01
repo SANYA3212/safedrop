@@ -1313,7 +1313,8 @@ async fn send_update(
         let s = state.settings.lock().await;
         (s.tcp_port, s.device_name.clone())
     };
-    let id = quic::send_file_dual(&app, peer_ip, port, send_path, device, "update".into(), false, ver.clone(), signed.sig).await?;
+    // получатель теперь спрашивает, принять ли установщик: ждём его ответа
+    let id = quic::send_file_dual(&app, peer_ip, port, send_path, device, "update".into(), true, ver.clone(), signed.sig).await?;
     Ok(format!("{id}:{ver}"))
 }
 

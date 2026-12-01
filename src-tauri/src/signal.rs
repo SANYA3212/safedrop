@@ -287,23 +287,34 @@ fn group_known(gid: &str, groups: &[Group], sync: &GroupSyncState) -> bool {
         || sync.metas.iter().any(|m| m.id == gid)
 }
 
-/// The source is a current member of the group (departed members are already
-/// removed from `members`). Past records give no rights: a self-made
-/// departure or rejoin must not turn a stranger into a "member".
-fn current_member(gid: &str, src: &[String], groups: &[Group]) -> bool {
+/// The source is a current member of the group. Past records give no rights:
+/// a self-made departure or rejoin must not turn a stranger into a "member".
+/// A departure of any of its addresses counts: a removed member must not come
+/// back through its second address (LAN / Radmin / `sd-`).
+fn current_member(gid: &str, src: &[String], groups: &[Group], sync: &GroupSyncState) -> bool {
     groups.iter().any(|g| g.id == gid && g.members.iter().any(|m| src.contains(m)))
+        && !sync.departures.iter().any(|d| d.group_id == gid && src.contains(&d.member_ip))
 }
 
 /// Group records a contact may see: groups it is a member of, and records about
 /// itself (its own removal, a deleted group it was in). A stranger gets nothing.
 fn sync_for(sync: &GroupSyncState, groups: &[Group], addrs: &[String]) -> GroupSyncState {
-    let mine = |gid: &str| current_member(gid, addrs, groups);
+    let mine = |gid: &str| current_member(gid, addrs, groups, sync);
+    // записи, где он был в составе (наш выход доходит и после удаления группы у нас)
+    let listed = |members: &Vec<String>| members.iter().any(|m| addrs.contains(m));
     GroupSyncState {
-        deleted: sync.deleted.iter().filter(|d| mine(&d.id) || d.members.iter().any(|m| addrs.contains(m))).cloned().collect(),
-        departures: sync.departures.iter().filter(|d| mine(&d.group_id) || addrs.contains(&d.member_ip)).cloned().collect(),
-        rejoins: sync.rejoins.iter().filter(|r| mine(&r.group_id) || addrs.contains(&r.member_ip)).cloned().collect(),
+        deleted: sync.deleted.iter().filter(|d| mine(&d.id) || listed(&d.members)).cloned().collect(),
+        departures: sync.departures.iter().filter(|d| mine(&d.group_id) || addrs.contains(&d.member_ip) || listed(&d.members)).cloned().collect(),
+        rejoins: sync.rejoins.iter().filter(|r| mine(&r.group_id) || addrs.contains(&r.member_ip) || listed(&r.members)).cloned().collect(),
         metas: sync.metas.iter().filter(|m| mine(&m.id)).cloned().collect(),
     }
+}
+
+/// Окна восстановления истории: (от кого, чат) → до какого времени принимать
+/// из его копии «свои» сообщения (чат был пуст, когда она начала приходить).
+fn restore_windows() -> &'static std::sync::Mutex<std::collections::HashMap<(String, String), std::time::Instant>> {
+    static W: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(String, String), std::time::Instant>>> = std::sync::OnceLock::new();
+    W.get_or_init(Default::default)
 }
 
 /// Пределы group-sync из сети: записей в кадре, участников в записи и всего
@@ -324,13 +335,22 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
         None => None,
     };
     let local_groups: Vec<Group> = if src_addrs.is_some() { state.groups.lock().await.clone() } else { Vec::new() };
+    // кому вообще можно пересылать: контакты и участники групп ДО этого кадра
+    // (иначе участники только что присланной «группы» сразу стали бы «знакомыми»)
+    let known: std::collections::HashSet<String> = {
+        let peers = state.peers.lock().await;
+        let groups = state.groups.lock().await;
+        peers.values().flat_map(|p| std::iter::once(p.ip.clone()).chain(p.ips.iter().cloned()))
+            .chain(groups.iter().flat_map(|g| g.members.iter().cloned()))
+            .collect()
+    };
     {
         let mut local = state.group_sync.lock().await;
         // checked against the live records: a rejoin accepted earlier in this
         // batch makes its member trusted for the records that follow
-        let trusted = |gid: &str, _local: &GroupSyncState| match &src_addrs {
+        let trusted = |gid: &str, local: &GroupSyncState| match &src_addrs {
             None => true,
-            Some(src) => current_member(gid, src, &local_groups),
+            Some(src) => current_member(gid, src, &local_groups, local),
         };
         let unknown = |gid: &str, local: &GroupSyncState| !group_known(gid, &local_groups, local);
         let stored = |l: &GroupSyncState| l.deleted.len() + l.departures.len() + l.rejoins.len() + l.metas.len();
@@ -394,11 +414,27 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
         let n_rej = take(incoming.rejoins.len());
         for mut rejoin in incoming.rejoins.into_iter().take(n_rej) {
             if rejoin.group_id.is_empty() || rejoin.member_ip.is_empty() || rejoin.group_id.len() > 128 || rejoin.member_ip.len() > 128 { continue; }
-            // added by a current member, or an invite of us to a group we never saw
+            // added by a current member, or an invite of us: to a group we never
+            // saw, or back into a group we left, by someone who was in it with us
             // (a stranger can no longer add itself to someone else's group)
-            let invite = unknown(&rejoin.group_id, &local) && local_ips.contains(&rejoin.member_ip);
+            let for_me = local_ips.contains(&rejoin.member_ip);
+            let back = for_me && src_addrs.as_ref().is_some_and(|src| {
+                !local.deleted.iter().any(|d| d.id == rejoin.group_id)
+                    && local.departures.iter().any(|d| {
+                        d.group_id == rejoin.group_id && local_ips.contains(&d.member_ip)
+                            && d.left_at < rejoin.joined_at && d.members.iter().any(|m| src.contains(m))
+                    })
+            });
+            let invite = for_me && (unknown(&rejoin.group_id, &local) || back);
             if !trusted(&rejoin.group_id, &local) && !invite { continue; }
+            if !local.rejoins.iter().any(|x| x.group_id == rejoin.group_id && x.member_ip == rejoin.member_ip) && !room(&rejoin.group_id, &local) { continue; }
             cap(&mut rejoin.members);
+            if invite {
+                // пригласивший — участник: у себя в составе он себя не пишет
+                if let Some(ip) = source_ip {
+                    rejoin.members.push(ip.to_string());
+                }
+            }
             rejoin.name = rejoin.name.chars().take(40).collect();
             if local.departures.iter().any(|d| d.group_id == rejoin.group_id && d.member_ip == rejoin.member_ip && d.left_at >= rejoin.joined_at) { continue; }
             let rejoin_group_id = rejoin.group_id.clone();
@@ -520,16 +556,9 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             .collect();
         for group in groups_for_metas { targets.extend(group.members.iter().cloned()); }
     }
-    // рассылаем только знакомым адресам (контакты и участники наших групп),
-    // а не любому списку, пришедшему в записи
-    let known: std::collections::HashSet<String> = {
-        let peers = state.peers.lock().await;
-        let groups = state.groups.lock().await;
-        peers.values().flat_map(|p| std::iter::once(p.ip.clone()).chain(p.ips.iter().cloned()))
-            .chain(groups.iter().flat_map(|g| g.members.iter().cloned()))
-            .collect()
-    };
-    targets.retain(|ip| !ip.is_empty() && known.contains(ip) && !local_ips.contains(ip) && source_ip != Some(ip.as_str()));
+    // из сети — только знакомым адресам (снимок до кадра), а не любому списку из
+    // записи; свои команды (source_ip = None) рассылаются всем участникам
+    targets.retain(|ip| !ip.is_empty() && (source_ip.is_none() || known.contains(ip)) && !local_ips.contains(ip) && source_ip != Some(ip.as_str()));
     if targets.is_empty() { return; }
     let port = state.settings.lock().await.sig_port;
     let value = std::sync::Arc::new(serde_json::json!({"kind":"group-sync", "state":forwarded}));
@@ -687,7 +716,9 @@ pub(crate) async fn process_frame(
                     if let Some(g) = gs.iter_mut().find(|x| x.id == gid) {
                         // писать в группу и менять её состав может только её участник:
                         // иначе посторонний, узнав ID, вписывал себя и получал историю
-                        if !g.members.iter().any(|m| src_addrs.contains(m)) {
+                        if !g.members.iter().any(|m| src_addrs.contains(m))
+                            || sync.departures.iter().any(|d| d.group_id == gid && src_addrs.contains(&d.member_ip))
+                        {
                             return Ok(());
                         }
                         if !group_name.is_empty() {
@@ -812,13 +843,27 @@ pub(crate) async fn process_frame(
                 .map(|g| format!("g:{}", g.id)).collect();
             let mut changed = std::collections::HashSet::new();
             let mut ack_ids = Vec::new();
-            // «свои» сообщения из чужой истории — только чтобы вернуть пустой чат
-            // (после переустановки); иначе контакт вписал бы «твои» слова
-            let mut restoring: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
             // удалённое на своём другом устройстве история контакта не возвращает
             let own_key = crate::own::wire_key(&state, &ip).await;
             {
                 let mut chats = state.chats.lock().await;
+                // «свои» сообщения из чужой истории — только чтобы вернуть пустой чат
+                // (после переустановки); иначе контакт вписал бы «твои» слова.
+                // Пустоту смотрим до вставок; окно восстановления — на 10 минут,
+                // история приходит несколькими кадрами.
+                let restoring: std::collections::HashSet<String> = {
+                    let mut w = restore_windows().lock().unwrap_or_else(|e| e.into_inner());
+                    w.retain(|_, until| *until > std::time::Instant::now());
+                    let keys: std::collections::HashSet<String> = messages.iter()
+                        .map(|m| if m.peer.starts_with("g:") { m.peer.clone() } else { ip.clone() })
+                        .collect();
+                    for k in &keys {
+                        if chats.get(k).map_or(true, |r| r.is_empty()) && !w.contains_key(&(ip.clone(), k.clone())) {
+                            w.insert((ip.clone(), k.clone()), std::time::Instant::now() + std::time::Duration::from_secs(600));
+                        }
+                    }
+                    keys.into_iter().filter(|k| w.contains_key(&(ip.clone(), k.clone()))).collect()
+                };
                 for mut msg in messages {
                     msg.sent_at = normalize_sent_at(msg.sent_at);
                     msg.edited_at = normalize_sent_at(msg.edited_at);
@@ -839,10 +884,8 @@ pub(crate) async fn process_frame(
                         msg.peer = ip.clone();
                         msg.from_me = !msg.from_me;
                     }
-                    if msg.from_me {
-                        let empty = *restoring.entry(msg.peer.clone())
-                            .or_insert_with(|| chats.get(&msg.peer).map_or(true, |r| r.is_empty()));
-                        if !empty { continue; }
+                    if msg.from_me && !restoring.contains(&msg.peer) {
+                        continue;
                     }
                     // Delivery state is local to the sender; never inherit it from sync.
                     msg.status.clear();
@@ -1208,7 +1251,8 @@ pub(crate) async fn process_frame(
             // о звонке группы сообщает только её участник
             let src = sender_identity(&state, &ip).await.0;
             let groups: Vec<Group> = state.groups.lock().await.clone();
-            if !current_member(&group, &src, &groups) {
+            let sync = state.group_sync.lock().await.clone();
+            if !current_member(&group, &src, &groups, &sync) {
                 return Ok(());
             }
             let _ = app.emit("safedrop-group-call-state", serde_json::json!({
@@ -1886,6 +1930,31 @@ mod tests {
         g.aliases = vec![vec!["a".to_string(); 9]];
         g.trim_aliases();
         assert!(g.aliases.is_empty());
+    }
+
+    #[test]
+    fn group_rights_are_current_membership_only() {
+        use crate::state::{Group, GroupDeparture, GroupMeta, GroupSyncState};
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+        let groups = vec![Group { id: "g".into(), name: "G".into(), members: s(&["26.0.0.2", "sd-aaaa", "26.0.0.3"]), avatar: String::new(), updated_at: 0 }];
+        let mut sync = GroupSyncState::default();
+        // посторонний — не участник; участник — по любому своему адресу
+        assert!(!super::current_member("g", &s(&["10.0.0.9"]), &groups, &sync));
+        assert!(super::current_member("g", &s(&["26.0.0.2", "sd-aaaa"]), &groups, &sync));
+        // исключили по одному адресу — второй адрес прав не даёт
+        sync.departures.push(GroupDeparture { group_id: "g".into(), member_ip: "26.0.0.2".into(), left_at: 1, members: s(&["26.0.0.2", "26.0.0.3"]) });
+        assert!(!super::current_member("g", &s(&["26.0.0.2", "sd-aaaa"]), &groups, &sync));
+        assert!(super::current_member("g", &s(&["26.0.0.3"]), &groups, &sync));
+        sync.metas.push(GroupMeta { id: "g".into(), name: "G".into(), avatar: String::new(), updated_at: 1 });
+        // постороннему — ничего; участнику — его группа; бывшему — запись о нём
+        let stranger = super::sync_for(&sync, &groups, &s(&["10.0.0.9"]));
+        assert!(stranger.departures.is_empty() && stranger.metas.is_empty() && stranger.rejoins.is_empty() && stranger.deleted.is_empty());
+        let member = super::sync_for(&sync, &groups, &s(&["26.0.0.3"]));
+        assert_eq!(member.metas.len(), 1);
+        assert_eq!(member.departures.len(), 1);
+        let gone = super::sync_for(&sync, &groups, &s(&["26.0.0.2"]));
+        assert!(gone.metas.is_empty());
+        assert_eq!(gone.departures.len(), 1);
     }
 
     #[test]

@@ -300,16 +300,13 @@ class RingWatcher(private val ctx: Context) {
     }
   }
 
-  /** Строка до `
-`, не длиннее `max` символов (длиннее — обрыв соединения). */
+  /** Строка до перевода строки, не длиннее `max` символов (длиннее — обрыв соединения). */
   private fun readLineLimited(r: java.io.Reader, max: Int): String? {
     val out = StringBuilder()
     while (true) {
       val c = r.read()
       if (c == -1) return if (out.isEmpty()) null else out.toString()
-      if (c == '
-'.code) return out.toString().removeSuffix("
-")
+      if (c == '\n'.code) return out.toString().removeSuffix("\r")
       if (out.length >= max) throw java.io.IOException("control line too long")
       out.append(c.toChar())
     }

@@ -322,13 +322,13 @@ impl Drop for UpdateSlot {
     }
 }
 
-/// Присланные установщики старше получаса больше не нужны (окно с
-/// предложением давно закрыто): копиться в %TEMP% им незачем.
+/// Присланные установщики старше 6 часов больше не нужны: копиться в %TEMP%
+/// им незачем (неподписанные удаляются сразу после приёма).
 async fn clean_old_updates(dir: &Path) {
     let Ok(mut rd) = tokio::fs::read_dir(dir).await else { return };
     while let Ok(Some(e)) = rd.next_entry().await {
         let Ok(m) = e.metadata().await else { continue };
-        let old = m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > std::time::Duration::from_secs(1800));
+        let old = m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > std::time::Duration::from_secs(6 * 3600));
         if m.is_file() && old {
             let _ = tokio::fs::remove_file(e.path()).await;
         }
@@ -352,14 +352,16 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
         return false;
     }
     let trusted = state.peers.lock().await.get(peer_ip).map(|p| p.trusted).unwrap_or(false);
-    // An update offer is followed by a separate, explicit install prompt after
-    // download. Do not block the transfer behind the generic file approval UI.
     if offer.kind == "update" {
-        // установщик — только от контакта (не от любого в сети) и по одному
-        // за раз: иначе чужой мог бы без спроса забивать диск копиями
-        return offer.size <= MAX_UPDATE_SIZE
-            && state.peers.lock().await.contains_key(peer_ip)
-            && !UPDATE_RX.load(std::sync::atomic::Ordering::Acquire);
+        // установщик — только от контакта и по одному за раз; дальше — как
+        // обычный файл: без доверия и автоприёма спрашиваем (контактом
+        // становится любой, кто прислал «привет», а копии забивали бы диск)
+        if offer.size > MAX_UPDATE_SIZE
+            || !state.peers.lock().await.contains_key(peer_ip)
+            || UPDATE_RX.load(std::sync::atomic::Ordering::Acquire)
+        {
+            return false;
+        }
     }
     if should_auto_accept(auto_trusted, trusted, offer.size, limit_mb) {
         return true;
@@ -883,8 +885,13 @@ pub(crate) fn sanitize(name: &str) -> String {
         .chars()
         .filter(|c| !c.is_control() && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
         .map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c })
-        .take(200)
         .collect();
+    if s.chars().count() > 200 {
+        // длинное имя — короче, но с тем же расширением (если оно короткое)
+        let ext: String = s.rfind('.').map(|i| s[i..].to_string()).filter(|e| e.chars().count() <= 16).unwrap_or_default();
+        let stem: String = s.chars().take(200 - ext.chars().count()).collect();
+        s = format!("{stem}{ext}");
+    }
     // Windows отбрасывает точки и пробелы в конце имени
     while s.ends_with(['.', ' ']) {
         s.pop();
@@ -1236,6 +1243,9 @@ mod resume_tests {
         assert_eq!(sanitize("a\nb\0c"), "abc");
         assert_eq!(sanitize("Don\u{2019}t.txt"), "Don\u{2019}t.txt");
         assert!(sanitize(&"я".repeat(500)).chars().count() <= 200);
+        let long = sanitize(&format!("{}.pdf", "б".repeat(300)));
+        assert!(long.chars().count() <= 200 && long.ends_with(".pdf"), "{long}");
+        assert_eq!(sanitize("SafeDrop_0.3.46_x64-setup.exe"), "SafeDrop_0.3.46_x64-setup.exe");
     }
 
     #[cfg(windows)]

@@ -6573,6 +6573,8 @@ try {
       delete chats[from]; delete chats[to];
       if (selectedIp === from) selectedIp = to;
       if (selectedIp === to) reload = true;
+      // показы экрана этого контакта: стоп теперь придёт с нового адреса
+      for (const v of Object.values(views)) if (v.ip === from) v.ip = to;
     }
     if (reload && !selGroup) {
       try { chats[selectedIp] = await invoke("get_chat", { peerIp: selectedIp }); chats[selectedIp].forEach((m) => seenIds.add(m.id)); } catch { chats[selectedIp] = []; }

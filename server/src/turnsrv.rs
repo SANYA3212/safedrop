@@ -137,12 +137,13 @@ impl Drop for LoopConn {
 
 // ---------- фильтр перед TURN-библиотекой ----------
 
-/// Запросов без пароля (они создают запись nonce на час) в секунду: всего и с
-/// одного адреса. Звонок делает один-два таких запроса.
-const UNAUTH_RATE: f64 = 20.0;
-const UNAUTH_BURST: f64 = 40.0;
-const UNAUTH_RATE_IP: f64 = 5.0;
-const UNAUTH_BURST_IP: f64 = 10.0;
+/// Запросов Allocate/Refresh/CreatePermission/ChannelBind (каждый может
+/// создать запись nonce на час) в секунду: всего и с одного адреса. Звонок
+/// делает несколько таких запросов, продления — раз в несколько минут.
+const UNAUTH_RATE: f64 = 50.0;
+const UNAUTH_BURST: f64 = 100.0;
+const UNAUTH_RATE_IP: f64 = 10.0;
+const UNAUTH_BURST_IP: f64 = 30.0;
 
 struct Bucket {
     tokens: f64,
@@ -190,7 +191,7 @@ impl Limiter {
 #[derive(Debug, PartialEq)]
 enum Verdict {
     Pass,
-    /// запрос без MESSAGE-INTEGRITY — пропустить только в пределах лимита
+    /// запрос, создающий состояние, — пропустить только в пределах лимита
     Unauth,
     Drop,
 }
@@ -214,13 +215,11 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr) -> Verdict {
     }
     let end = (20 + u16::from_be_bytes([pkt[2], pkt[3]]) as usize).min(pkt.len());
     let mut i = 20;
-    let mut has_mi = false;
     while i + 4 <= end {
         let at = u16::from_be_bytes([pkt[i], pkt[i + 1]]);
         let len = u16::from_be_bytes([pkt[i + 2], pkt[i + 3]]) as usize;
         let v = &pkt[i + 4..(i + 4 + len).min(end)];
         match at {
-            0x0008 => has_mi = true,
             // XOR-PEER-ADDRESS: разрешения и каналы — только к нашим же адресам;
             // иначе каждый новый IP — запись и таймер у библиотеки, без предела
             0x0012 if matches!(method, 0x008 | 0x009) => {
@@ -237,7 +236,9 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr) -> Verdict {
         }
         i += 4 + ((len + 3) & !3);
     }
-    if has_mi { Verdict::Pass } else { Verdict::Unauth }
+    // поддельная MESSAGE-INTEGRITY библиотека проверит позже, а nonce создаст
+    // сразу: под лимит — все запросы, создающие состояние, с подписью и без
+    Verdict::Unauth
 }
 
 /// Сокет TURN (порт 3478) с фильтром: см. `verdict`.
@@ -416,13 +417,13 @@ mod tests {
         let mi = (0x0008u16, vec![0u8; 20]);
         // Allocate без пароля — под лимитом; с паролем — как есть
         assert_eq!(verdict(&stun(0x0003, &[]), pubip), Verdict::Unauth);
-        assert_eq!(verdict(&stun(0x0003, &[mi.clone()]), pubip), Verdict::Pass);
+        assert_eq!(verdict(&stun(0x0003, &[mi.clone()]), pubip), Verdict::Unauth);
         // Binding, ответы и ChannelData не трогаем
         assert_eq!(verdict(&stun(0x0001, &[]), pubip), Verdict::Pass);
         assert_eq!(verdict(&stun(0x0103, &[]), pubip), Verdict::Pass);
         assert_eq!(verdict(&[0x40, 0, 0, 4, 1, 2, 3, 4], pubip), Verdict::Pass);
         // CreatePermission: к своему адресу — да, к чужому — выбросить
-        assert_eq!(verdict(&stun(0x0008, &[(0x0012, xor_peer([203, 0, 113, 7], 49200)), mi.clone()]), pubip), Verdict::Pass);
+        assert_eq!(verdict(&stun(0x0008, &[(0x0012, xor_peer([203, 0, 113, 7], 49200)), mi.clone()]), pubip), Verdict::Unauth);
         assert_eq!(verdict(&stun(0x0008, &[(0x0012, xor_peer([8, 8, 8, 8], 49200)), mi.clone()]), pubip), Verdict::Drop);
         assert_eq!(verdict(&stun(0x0009, &[(0x0012, xor_peer([10, 0, 0, 1], 53)), mi.clone()]), pubip), Verdict::Drop);
         // обрезанный пакет не роняет разбор

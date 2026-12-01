@@ -267,6 +267,8 @@ struct Client {
     ver: String,
     /// его пинг до сервера (мс), 0 — неизвестен
     rtt: u32,
+    /// ему ещё не отправлен актуальный список (очередь была занята)
+    peers_due: bool,
 }
 
 /// Устройство, к которому идут каналы без `dev` (от старых версий): ПК
@@ -310,6 +312,7 @@ struct Hub {
     turn: Option<turnsrv::Turn>,
     /// список изменился — разослать (см. `send_peers`)
     peers_kick: Notify,
+    peers_changed: std::sync::atomic::AtomicBool,
 }
 
 fn line<T: serde::Serialize>(m: &T) -> String {
@@ -383,28 +386,42 @@ impl Hub {
     /// Раньше каждое подключение, отключение и смена имени сразу строили и
     /// клали в очередь каждого клиента полный список — до 512 копий на клиента.
     async fn broadcast_peers(&self) {
+        self.peers_changed.store(true, Ordering::Release);
         self.peers_kick.notify_one();
     }
 
-    /// Разослать актуальный список. Тому, у кого очередь не разобрана, — позже
-    /// (следующий круг): копии устаревших списков не копятся.
-    async fn send_peers(&self) {
-        let mut retry = false;
-        {
-            let g = self.clients.lock().await;
-            for list in g.values() {
-                for c in list {
-                    if c.tx.capacity() + PEERS_BACKLOG < c.tx.max_capacity() {
-                        retry = true;
-                        continue;
-                    }
-                    let _ = c.tx.try_send(peers_line(&g, c.conn));
+    /// Разослать актуальный список тем, кому он ещё не отправлен. Тому, у кого
+    /// очередь не разобрана, — позже: копии устаревших списков не копятся, а
+    /// один медленный клиент не заставляет строить списки для всех заново.
+    /// Возвращает, остались ли такие (повторить через секунду).
+    async fn send_peers(&self) -> bool {
+        let full = self.peers_changed.swap(false, Ordering::AcqRel);
+        let mut g = self.clients.lock().await;
+        let mut due = Vec::new();
+        for list in g.values_mut() {
+            for c in list.iter_mut() {
+                c.peers_due |= full;
+                if c.peers_due {
+                    due.push(c.conn);
                 }
             }
         }
-        if retry {
-            self.peers_kick.notify_one();
+        let mut left = false;
+        for conn in due {
+            let busy = g.values().flatten().find(|c| c.conn == conn).map(|c| c.tx.capacity() + PEERS_BACKLOG < c.tx.max_capacity());
+            match busy {
+                Some(true) => left = true,
+                Some(false) => {
+                    let l = peers_line(&g, conn);
+                    if let Some(c) = g.values_mut().flatten().find(|c| c.conn == conn) {
+                        let _ = c.tx.try_send(l);
+                        c.peers_due = false;
+                    }
+                }
+                None => {}
+            }
         }
+        left
     }
 
     /// Звонок / отбой / отказ: всем подключениям аккаунта `to`, кроме себя.
@@ -633,6 +650,7 @@ async fn control(hub: Arc<Hub>, s: tokio_rustls::server::TlsStream<TcpStream>, i
             name: clean_name(&name),
             ver: clean_name(&ver),
             rtt: 0,
+            peers_due: true,
         };
         let list = g.entry(id.clone()).or_default();
         if let Some(i) = same {
@@ -944,6 +962,7 @@ async fn main() {
         max_clients: cfg.max_clients,
         turn,
         peers_kick: Notify::new(),
+        peers_changed: std::sync::atomic::AtomicBool::new(false),
     });
     let listener = match TcpListener::bind(cfg.listen).await {
         Ok(l) => l,
@@ -971,9 +990,17 @@ async fn main() {
         let hub = hub.clone();
         tokio::spawn(async move {
             loop {
-                hub.peers_kick.notified().await;
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                hub.send_peers().await;
+                // изменение — или раз в секунду, пока кому-то не досталось
+                let mut left = false;
+                loop {
+                    if left {
+                        let _ = tokio::time::timeout(Duration::from_secs(1), hub.peers_kick.notified()).await;
+                    } else {
+                        hub.peers_kick.notified().await;
+                    }
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    left = hub.send_peers().await;
+                }
             }
         });
     }
@@ -1041,8 +1068,24 @@ fn pass_fails() -> &'static std::sync::Mutex<HashMap<IpAddr, Vec<Instant>>> {
     M.get_or_init(Default::default)
 }
 
+/// Чей это перебор: IPv4 — адрес, IPv6 — сеть /64 (у одного абонента их
+/// миллиарды, по одному адресу их не посчитать).
+fn pass_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let s = v6.segments();
+                IpAddr::V6(std::net::Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+            }
+        },
+        v4 => v4,
+    }
+}
+
 /// Сколько неудачных паролей с этого адреса за последние 10 минут.
 fn pass_fail_count(ip: IpAddr) -> usize {
+    let ip = pass_key(ip);
     let mut m = pass_fails().lock().unwrap_or_else(|e| e.into_inner());
     let Some(v) = m.get_mut(&ip) else { return 0 };
     v.retain(|t| t.elapsed() < PASS_WINDOW);
@@ -1054,6 +1097,7 @@ fn pass_fail_count(ip: IpAddr) -> usize {
 }
 
 fn note_pass_fail(ip: IpAddr) {
+    let ip = pass_key(ip);
     let mut m = pass_fails().lock().unwrap_or_else(|e| e.into_inner());
     if m.len() >= 10_000 && !m.contains_key(&ip) {
         m.retain(|_, v| {
@@ -1061,9 +1105,8 @@ fn note_pass_fail(ip: IpAddr) {
             !v.is_empty()
         });
     }
-    if m.len() < 100_000 || m.contains_key(&ip) {
-        m.entry(ip).or_default().push(Instant::now());
-    }
+    // записываем всегда: переполненная таблица не должна отключать защиту
+    m.entry(ip).or_default().push(Instant::now());
 }
 
 #[cfg(test)]
@@ -1083,6 +1126,7 @@ mod tests {
             name: format!("n{conn}"),
             ver: "1".into(),
             rtt: 0,
+            peers_due: false,
         };
         (c, rx)
     }
@@ -1097,6 +1141,7 @@ mod tests {
             max_clients: 10,
             turn: None,
             peers_kick: Notify::new(),
+            peers_changed: std::sync::atomic::AtomicBool::new(false),
         }
     }
 

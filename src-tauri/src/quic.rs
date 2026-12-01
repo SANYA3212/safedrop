@@ -246,6 +246,17 @@ pub async fn run_quic_server(app: AppHandle, port: u16) {
     let stream_slots = Arc::new(tokio::sync::Semaphore::new(QUIC_STREAMS));
     let per_ip: Arc<std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>> = Default::default();
     while let Some(incoming) = endpoint.accept().await {
+        // адрес отправителя UDP легко подделать: считаем его только после
+        // проверки (stateless retry — ещё один круг, зато чужим адресом
+        // не занять ни места этого адреса, ни общий предел)
+        if !incoming.remote_address_validated() {
+            if incoming.may_retry() {
+                let _ = incoming.retry();
+            } else {
+                incoming.refuse();
+            }
+            continue;
+        }
         let rip = incoming.remote_address().ip();
         let ip_ok = {
             let mut m = per_ip.lock().unwrap_or_else(|e| e.into_inner());
