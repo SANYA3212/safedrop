@@ -311,6 +311,30 @@ async fn handle_conn(
     receive_stream(app, offer, &mut reader, peer_ip, drop_dir, resume).await
 }
 
+/// Принимается установщик (по одному за раз).
+static UPDATE_RX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct UpdateSlot;
+
+impl Drop for UpdateSlot {
+    fn drop(&mut self) {
+        UPDATE_RX.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Присланные установщики старше получаса больше не нужны (окно с
+/// предложением давно закрыто): копиться в %TEMP% им незачем.
+async fn clean_old_updates(dir: &Path) {
+    let Ok(mut rd) = tokio::fs::read_dir(dir).await else { return };
+    while let Ok(Some(e)) = rd.next_entry().await {
+        let Ok(m) = e.metadata().await else { continue };
+        let old = m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > std::time::Duration::from_secs(1800));
+        if m.is_file() && old {
+            let _ = tokio::fs::remove_file(e.path()).await;
+        }
+    }
+}
+
 /// Auto-accept only trusted peers under the configured size limit. Other
 /// transfers pause before any file data is written until the user responds.
 pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &str) -> bool {
@@ -330,10 +354,14 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
     let trusted = state.peers.lock().await.get(peer_ip).map(|p| p.trusted).unwrap_or(false);
     // An update offer is followed by a separate, explicit install prompt after
     // download. Do not block the transfer behind the generic file approval UI.
-    if offer.kind == "update" && offer.size > MAX_UPDATE_SIZE {
-        return false;
+    if offer.kind == "update" {
+        // установщик — только от контакта (не от любого в сети) и по одному
+        // за раз: иначе чужой мог бы без спроса забивать диск копиями
+        return offer.size <= MAX_UPDATE_SIZE
+            && state.peers.lock().await.contains_key(peer_ip)
+            && !UPDATE_RX.load(std::sync::atomic::Ordering::Acquire);
     }
-    if offer.kind == "update" || should_auto_accept(auto_trusted, trusted, offer.size, limit_mb) {
+    if should_auto_accept(auto_trusted, trusted, offer.size, limit_mb) {
         return true;
     }
 
@@ -367,10 +395,19 @@ pub(crate) async fn receive_stream(
     let total = offer.size;
     let safe_name = sanitize(&offer.name);
     let is_update = offer.kind == "update";
+    let _update_slot = if is_update {
+        if UPDATE_RX.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            anyhow::bail!("уже принимается другой установщик");
+        }
+        Some(UpdateSlot)
+    } else {
+        None
+    };
     // updates go to temp dir (never LoadDrop) and trigger the update prompt
     let target_dir = if is_update {
         let d = std::env::temp_dir().join("safedrop-updates");
         let _ = tokio::fs::create_dir_all(&d).await;
+        clean_old_updates(&d).await;
         d.to_string_lossy().to_string()
     } else {
         drop_dir
@@ -571,6 +608,7 @@ pub(crate) async fn receive_stream(
         crate::signal::notify("⬆ Доступно обновление SafeDrop", &format!("{safe_name} — от {peer_ip}"), None);
         return Ok(());
     }
+    mark_from_internet(&final_path);
     let _ = app.emit("safedrop-received", serde_json::json!({
         "filename": safe_name, "path": final_path.to_string_lossy(),
         "size": done, "peer": peer_ip, "sha256": hash,
@@ -578,6 +616,19 @@ pub(crate) async fn receive_stream(
     crate::signal::notify("📥 Файл получен", &format!("{safe_name} — {peer_ip}"), None);
     Ok(())
 }
+
+/// «Получено из сети» (Mark of the Web), как у браузеров: Windows спросит
+/// перед запуском присланной программы, Office откроет документ в защищённом
+/// режиме. Без метки чужой .exe/.docm из LoadDrop запускался молча.
+#[cfg(windows)]
+pub(crate) fn mark_from_internet(p: &Path) {
+    let mut ads = p.as_os_str().to_owned();
+    ads.push(":Zone.Identifier");
+    let _ = std::fs::write(PathBuf::from(ads), b"[ZoneTransfer]\r\nZoneId=3\r\n");
+}
+
+#[cfg(not(windows))]
+pub(crate) fn mark_from_internet(_p: &Path) {}
 
 /// Сравнить версии «x.y.z» (нечисловые части — как 0).
 pub(crate) fn cmp_ver(a: &str, b: &str) -> std::cmp::Ordering {
@@ -813,8 +864,39 @@ pub(crate) async fn pump_upload(
 }
 
 pub(crate) fn sanitize(name: &str) -> String {
-    let base = Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or("file");
-    base.chars().map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect()
+    // имя приходит из сети: и `/`, и `\` — разделители (на любой системе)
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let mut s: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
+        .map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c })
+        .take(200)
+        .collect();
+    // Windows отбрасывает точки и пробелы в конце имени
+    while s.ends_with(['.', ' ']) {
+        s.pop();
+    }
+    let s = s.trim_start().to_string();
+    if s.is_empty() || s.chars().all(|c| c == '.') {
+        return "file".into();
+    }
+    // CON, NUL, COM1.txt… — имена устройств, а не файлов
+    let stem = s.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && {
+            let mut rest = stem[3..].chars();
+            matches!((rest.next(), rest.next()), (Some('0'..='9' | '¹' | '²' | '³'), None))
+        });
+    // desktop.ini и ярлыки с иконкой по сетевому пути: Проводник сам ходит по
+    // этому пути и отдаёт хэш пароля Windows, просто открыв папку LoadDrop
+    let lower = s.to_lowercase();
+    let shell_bait = lower == "desktop.ini"
+        || [".scf", ".url", ".lnk", ".library-ms", ".searchconnector-ms"].iter().any(|e| lower.ends_with(e));
+    if reserved || shell_bait {
+        format!("_{s}.txt")
+    } else {
+        s
+    }
 }
 
 fn publish_received(part: &Path, requested: &Path) -> std::io::Result<PathBuf> {
@@ -900,13 +982,20 @@ fn move_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
     })
 }
 
-#[cfg(target_os = "linux")]
+/// Папка → ZIP своими силами (без PowerShell: имя папки в команде было бы
+/// поводом для подстановки команд, а `[` в именах ломал Compress-Archive).
 fn write_folder_zip(src: &Path, dst: &Path) -> anyhow::Result<()> {
-    use std::os::unix::fs::MetadataExt;
     use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
     let mut temp = tempfile::NamedTempFile::new_in(dst.parent().unwrap_or(Path::new(".")))?;
-    let archive = temp.as_file().metadata()?;
+    #[cfg(unix)]
+    let archive_id = {
+        use std::os::unix::fs::MetadataExt;
+        let m = temp.as_file().metadata()?;
+        (m.dev(), m.ino())
+    };
+    #[cfg(not(unix))]
+    let archive_path = std::fs::canonicalize(temp.path()).unwrap_or_else(|_| temp.path().to_path_buf());
     let mut writer = ZipWriter::new(temp.as_file_mut());
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
@@ -915,19 +1004,35 @@ fn write_folder_zip(src: &Path, dst: &Path) -> anyhow::Result<()> {
     for entry in walkdir::WalkDir::new(src).min_depth(1).follow_links(true) {
         let entry = entry?;
         let meta = entry.metadata()?;
-        if (meta.dev(), meta.ino()) == (archive.dev(), archive.ino()) {
+        #[cfg(unix)]
+        let is_archive = {
+            use std::os::unix::fs::MetadataExt;
+            (meta.dev(), meta.ino()) == archive_id
+        };
+        #[cfg(not(unix))]
+        let is_archive = std::fs::canonicalize(entry.path()).map(|p| p == archive_path).unwrap_or(false);
+        if is_archive {
             continue; // The user can select a folder containing our temp archive.
         }
         let relative = entry.path().strip_prefix(src)?;
-        let name = relative.to_str().ok_or_else(|| anyhow::anyhow!("Имя файла в папке должно быть в UTF-8"))?;
-        if name.contains(['\\', ':']) {
-            anyhow::bail!("Имя файла в папке содержит символ, несовместимый с ZIP на Windows: {name}");
+        let mut parts = Vec::new();
+        for c in relative.components() {
+            let part = c.as_os_str().to_str().ok_or_else(|| anyhow::anyhow!("Имя файла в папке должно быть в UTF-8"))?;
+            if part.contains(['\\', ':']) {
+                anyhow::bail!("Имя файла в папке содержит символ, несовместимый с ZIP на Windows: {part}");
+            }
+            parts.push(part);
         }
-        let options = options.unix_permissions(meta.mode() & 0o777);
+        let name = parts.join("/");
+        #[cfg(unix)]
+        let options = {
+            use std::os::unix::fs::MetadataExt;
+            options.unix_permissions(meta.mode() & 0o777)
+        };
         if meta.is_dir() {
-            writer.add_directory(name, options)?;
+            writer.add_directory(name.as_str(), options)?;
         } else if meta.is_file() {
-            writer.start_file(name, options.large_file(meta.len() >= u32::MAX as u64))?;
+            writer.start_file(name.as_str(), options.large_file(meta.len() >= u32::MAX as u64))?;
             std::io::copy(&mut std::fs::File::open(entry.path())?, &mut writer)?;
         } else {
             anyhow::bail!("В папке есть специальный файл, который нельзя отправить: {name}");
@@ -939,31 +1044,7 @@ fn write_folder_zip(src: &Path, dst: &Path) -> anyhow::Result<()> {
 }
 
 fn zip_dir(src: &Path, dst: &Path) -> anyhow::Result<()> {
-    // minimal recursive zip via `zip` crate-less approach: use powershell Compress-Archive on Windows
-    #[cfg(target_os = "windows")]
-    {
-        let st = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command",
-                &format!("Compress-Archive -Path '{}/*' -DestinationPath '{}' -Force",
-                    src.display(), dst.display())])
-            .status()?;
-        if st.success() { return Ok(()); }
-        anyhow::bail!("Compress-Archive failed");
-    }
-    #[cfg(target_os = "linux")]
-    {
-        write_folder_zip(src, dst)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let st = std::process::Command::new("zip")
-            .arg("-qr").arg(dst).arg(".")
-            .current_dir(src)
-            .status()
-            .map_err(|_| anyhow::anyhow!("для отправки папок нужна утилита zip (sudo pacman -S zip)"))?;
-        if st.success() { return Ok(()); }
-        anyhow::bail!("zip failed");
-    }
+    write_folder_zip(src, dst)
 }
 
 pub(crate) async fn push_transfer(app: &AppHandle, t: TransferInfo) {
@@ -1047,7 +1128,6 @@ mod hex {
 mod resume_tests {
     use super::{parse_ver, part_meta_matches, partial_meta_path, partial_path, publish_received, valid_fkey, RESUME_SINCE};
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn folder_zip_has_relative_paths_and_empty_directories() {
         use std::io::Read;
@@ -1121,6 +1201,41 @@ mod resume_tests {
         assert!(parse_ver("0.3.25").unwrap() < RESUME_SINCE);
         assert!(parse_ver("").is_none());
         assert!(parse_ver("abc").is_none());
+    }
+
+    #[test]
+    fn network_file_names_stay_plain_files() {
+        use super::sanitize;
+        assert_eq!(sanitize("..\\..\\Windows\\evil.exe"), "evil.exe");
+        assert_eq!(sanitize("../../etc/passwd"), "passwd");
+        assert_eq!(sanitize("C:evil.exe"), "C_evil.exe");
+        assert_eq!(sanitize("a.txt:stream"), "a.txt_stream");
+        assert_eq!(sanitize(".."), "file");
+        assert_eq!(sanitize(""), "file");
+        assert_eq!(sanitize("doc.txt. . "), "doc.txt");
+        assert_eq!(sanitize("CON"), "_CON.txt");
+        assert_eq!(sanitize("nul.tar.gz"), "_nul.tar.gz.txt");
+        assert_eq!(sanitize("com1.txt"), "_com1.txt.txt");
+        assert_eq!(sanitize("console.txt"), "console.txt");
+        assert_eq!(sanitize("Desktop.ini"), "_Desktop.ini.txt");
+        assert_eq!(sanitize("x.lnk"), "_x.lnk.txt");
+        assert_eq!(sanitize("photo\u{202E}gpj.exe"), "photogpj.exe");
+        assert_eq!(sanitize("a\nb\0c"), "abc");
+        assert_eq!(sanitize("Don\u{2019}t.txt"), "Don\u{2019}t.txt");
+        assert!(sanitize(&"я".repeat(500)).chars().count() <= 200);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn received_file_gets_mark_of_the_web() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("got.exe");
+        std::fs::write(&f, b"x").unwrap();
+        super::mark_from_internet(&f);
+        let mut ads = f.as_os_str().to_owned();
+        ads.push(":Zone.Identifier");
+        let z = std::fs::read_to_string(std::path::PathBuf::from(ads)).unwrap();
+        assert!(z.contains("ZoneId=3"));
     }
 
     #[test]
