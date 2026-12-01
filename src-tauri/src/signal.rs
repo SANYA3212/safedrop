@@ -420,6 +420,8 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             let for_me = local_ips.contains(&rejoin.member_ip);
             let back = for_me && src_addrs.as_ref().is_some_and(|src| {
                 !local.deleted.iter().any(|d| d.id == rejoin.group_id)
+                    // зовёт тот, кто сам из группы не выходил и не исключён
+                    && !local.departures.iter().any(|d| d.group_id == rejoin.group_id && src.contains(&d.member_ip))
                     && local.departures.iter().any(|d| {
                         d.group_id == rejoin.group_id && local_ips.contains(&d.member_ip)
                             && d.left_at < rejoin.joined_at && d.members.iter().any(|m| src.contains(m))
@@ -849,17 +851,19 @@ pub(crate) async fn process_frame(
                 let mut chats = state.chats.lock().await;
                 // «свои» сообщения из чужой истории — только чтобы вернуть пустой чат
                 // (после переустановки); иначе контакт вписал бы «твои» слова.
-                // Пустоту смотрим до вставок; окно восстановления — на 10 минут,
-                // история приходит несколькими кадрами.
+                // Пустоту смотрим до вставок; окно восстановления — 2 минуты (история
+                // приходит несколькими кадрами подряд), только для чатов, которые
+                // этот контакт вообще может прислать, и не больше 1024 окон.
                 let restoring: std::collections::HashSet<String> = {
                     let mut w = restore_windows().lock().unwrap_or_else(|e| e.into_inner());
                     w.retain(|_, until| *until > std::time::Instant::now());
                     let keys: std::collections::HashSet<String> = messages.iter()
                         .map(|m| if m.peer.starts_with("g:") { m.peer.clone() } else { ip.clone() })
+                        .filter(|k| !k.starts_with("g:") || group_ids.contains(k))
                         .collect();
                     for k in &keys {
-                        if chats.get(k).map_or(true, |r| r.is_empty()) && !w.contains_key(&(ip.clone(), k.clone())) {
-                            w.insert((ip.clone(), k.clone()), std::time::Instant::now() + std::time::Duration::from_secs(600));
+                        if w.len() < 1024 && chats.get(k).map_or(true, |r| r.is_empty()) && !w.contains_key(&(ip.clone(), k.clone())) {
+                            w.insert((ip.clone(), k.clone()), std::time::Instant::now() + std::time::Duration::from_secs(120));
                         }
                     }
                     keys.into_iter().filter(|k| w.contains_key(&(ip.clone(), k.clone()))).collect()

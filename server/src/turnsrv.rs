@@ -48,13 +48,13 @@ pub async fn start(port: u16, public_ip: Ipv4Addr, min_port: u16, max_port: u16)
         .await
         .map_err(|e| format!("TURN: UDP {port}: {e}"))?;
     let live: Live = Arc::new(Mutex::new(HashSet::new()));
-    let guard = GuardConn { sock, public_ip, lim: Mutex::new(Limiter::default()) };
+    let guard = GuardConn { sock, public_ip, secret: secret.clone(), lim: Mutex::new(Limiter::default()) };
     let server = Server::new(ServerConfig {
         conn_configs: vec![ConnConfig {
             conn: Arc::new(guard),
             relay_addr_generator: Box::new(LoopRelay { public_ip, min_port, max_port, live }),
         }],
-        realm: "safedrop".into(),
+        realm: REALM.into(),
         auth_handler: Arc::new(LongTermAuthHandler::new(secret.clone())),
         channel_bind_timeout: Duration::from_secs(0),
         alloc_close_notify: None,
@@ -200,7 +200,7 @@ const STUN_COOKIE: u32 = 0x2112_A442;
 
 /// Разобрать STUN-заголовок и атрибуты (без копирования). Не STUN — пропустить
 /// как есть (ChannelData и мусор разбирает сама библиотека).
-fn verdict(pkt: &[u8], public_ip: Ipv4Addr) -> Verdict {
+fn verdict(pkt: &[u8], public_ip: Ipv4Addr, secret: Option<&str>) -> Verdict {
     if pkt.len() < 20 || pkt[0] & 0xC0 != 0 || u32::from_be_bytes([pkt[4], pkt[5], pkt[6], pkt[7]]) != STUN_COOKIE {
         return Verdict::Pass;
     }
@@ -215,11 +215,24 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr) -> Verdict {
     }
     let end = (20 + u16::from_be_bytes([pkt[2], pkt[3]]) as usize).min(pkt.len());
     let mut i = 20;
+    let mut user: Option<&[u8]> = None;
+    let mut signed = false;
     while i + 4 <= end {
         let at = u16::from_be_bytes([pkt[i], pkt[i + 1]]);
         let len = u16::from_be_bytes([pkt[i + 2], pkt[i + 3]]) as usize;
         let v = &pkt[i + 4..(i + 4 + len).min(end)];
         match at {
+            0x0006 => user = Some(v),
+            // MESSAGE-INTEGRITY: проверяем сами — верная подпись снимает лимит,
+            // поддельная (библиотека проверила бы её уже после nonce) — нет
+            0x0008 => {
+                signed = match (user, secret) {
+                    (Some(u), Some(sec)) if v.len() == 20 => mi_ok(pkt, i, u, v, sec),
+                    _ => false,
+                };
+                // дальше не останавливаемся: адрес пира за подписью библиотека
+                // тоже прочтёт — проверяем и его
+            }
             // XOR-PEER-ADDRESS: разрешения и каналы — только к нашим же адресам;
             // иначе каждый новый IP — запись и таймер у библиотеки, без предела
             0x0012 if matches!(method, 0x008 | 0x009) => {
@@ -236,15 +249,31 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr) -> Verdict {
         }
         i += 4 + ((len + 3) & !3);
     }
-    // поддельная MESSAGE-INTEGRITY библиотека проверит позже, а nonce создаст
-    // сразу: под лимит — все запросы, создающие состояние, с подписью и без
-    Verdict::Unauth
+    if signed { Verdict::Pass } else { Verdict::Unauth }
 }
+
+/// Подпись запроса (RFC 5389 §15.4) ключом долгосрочных данных TURN:
+/// пароль = base64(HMAC-SHA1(секрет, имя)), ключ = MD5(имя:realm:пароль).
+fn mi_ok(pkt: &[u8], mi_at: usize, user: &[u8], mi: &[u8], secret: &str) -> bool {
+    use base64::Engine;
+    let Ok(user) = std::str::from_utf8(user) else { return false };
+    let pass = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret.as_bytes()), user.as_bytes());
+    let pass = base64::engine::general_purpose::STANDARD.encode(pass.as_ref());
+    let key = turn::auth::generate_auth_key(user, REALM, &pass);
+    // длина в заголовке — как будто сообщение кончается сразу после MESSAGE-INTEGRITY
+    let mut head = pkt[..mi_at].to_vec();
+    let len = (mi_at - 20 + 24) as u16;
+    head[2..4].copy_from_slice(&len.to_be_bytes());
+    ring::hmac::verify(&ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, &key), &head, mi).is_ok()
+}
+
+const REALM: &str = "safedrop";
 
 /// Сокет TURN (порт 3478) с фильтром: см. `verdict`.
 struct GuardConn {
     sock: tokio::net::UdpSocket,
     public_ip: Ipv4Addr,
+    secret: String,
     lim: Mutex<Limiter>,
 }
 
@@ -261,7 +290,7 @@ impl Conn for GuardConn {
     async fn recv_from(&self, buf: &mut [u8]) -> webrtc_util::Result<(usize, SocketAddr)> {
         loop {
             let (n, src) = self.sock.recv_from(buf).await?;
-            match verdict(&buf[..n], self.public_ip) {
+            match verdict(&buf[..n], self.public_ip, Some(&self.secret)) {
                 Verdict::Pass => return Ok((n, src)),
                 Verdict::Drop => {}
                 Verdict::Unauth => {
@@ -416,20 +445,41 @@ mod tests {
         let pubip = Ipv4Addr::new(203, 0, 113, 7);
         let mi = (0x0008u16, vec![0u8; 20]);
         // Allocate без пароля — под лимитом; с паролем — как есть
-        assert_eq!(verdict(&stun(0x0003, &[]), pubip), Verdict::Unauth);
-        assert_eq!(verdict(&stun(0x0003, &[mi.clone()]), pubip), Verdict::Unauth);
+        assert_eq!(verdict(&stun(0x0003, &[]), pubip, None), Verdict::Unauth);
+        assert_eq!(verdict(&stun(0x0003, &[mi.clone()]), pubip, None), Verdict::Unauth);
         // Binding, ответы и ChannelData не трогаем
-        assert_eq!(verdict(&stun(0x0001, &[]), pubip), Verdict::Pass);
-        assert_eq!(verdict(&stun(0x0103, &[]), pubip), Verdict::Pass);
-        assert_eq!(verdict(&[0x40, 0, 0, 4, 1, 2, 3, 4], pubip), Verdict::Pass);
+        assert_eq!(verdict(&stun(0x0001, &[]), pubip, None), Verdict::Pass);
+        assert_eq!(verdict(&stun(0x0103, &[]), pubip, None), Verdict::Pass);
+        assert_eq!(verdict(&[0x40, 0, 0, 4, 1, 2, 3, 4], pubip, None), Verdict::Pass);
         // CreatePermission: к своему адресу — да, к чужому — выбросить
-        assert_eq!(verdict(&stun(0x0008, &[(0x0012, xor_peer([203, 0, 113, 7], 49200)), mi.clone()]), pubip), Verdict::Unauth);
-        assert_eq!(verdict(&stun(0x0008, &[(0x0012, xor_peer([8, 8, 8, 8], 49200)), mi.clone()]), pubip), Verdict::Drop);
-        assert_eq!(verdict(&stun(0x0009, &[(0x0012, xor_peer([10, 0, 0, 1], 53)), mi.clone()]), pubip), Verdict::Drop);
+        assert_eq!(verdict(&stun(0x0008, &[(0x0012, xor_peer([203, 0, 113, 7], 49200)), mi.clone()]), pubip, None), Verdict::Unauth);
+        assert_eq!(verdict(&stun(0x0008, &[(0x0012, xor_peer([8, 8, 8, 8], 49200)), mi.clone()]), pubip, None), Verdict::Drop);
+        assert_eq!(verdict(&stun(0x0009, &[(0x0012, xor_peer([10, 0, 0, 1], 53)), mi.clone()]), pubip, None), Verdict::Drop);
         // обрезанный пакет не роняет разбор
         let mut cut = stun(0x0008, &[(0x0012, xor_peer([8, 8, 8, 8], 1))]);
         cut.truncate(26);
-        let _ = verdict(&cut, pubip);
+        let _ = verdict(&cut, pubip, None);
+        // настоящая подпись (как у браузера) — без лимита, чужим ключом — под лимит
+        let secret = "s3cr3t";
+        let signed = |sec: &str| {
+            use base64::Engine;
+            use stun::message::{Message, Setter};
+            let user = "1900000000";
+            let pass = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, sec.as_bytes()), user.as_bytes());
+            let pass = base64::engine::general_purpose::STANDARD.encode(pass.as_ref());
+            let mut m = Message::new();
+            m.set_type(stun::message::MessageType::new(stun::message::METHOD_ALLOCATE, stun::message::CLASS_REQUEST));
+            m.new_transaction_id().unwrap();
+            m.write_header();
+            stun::textattrs::Username::new(stun::attributes::ATTR_USERNAME, user.into()).add_to(&mut m).unwrap();
+            stun::textattrs::Realm::new(stun::attributes::ATTR_REALM, REALM.into()).add_to(&mut m).unwrap();
+            stun::textattrs::Nonce::new(stun::attributes::ATTR_NONCE, "n".into()).add_to(&mut m).unwrap();
+            stun::integrity::MessageIntegrity::new_long_term_integrity(user.into(), REALM.into(), pass).add_to(&mut m).unwrap();
+            stun::fingerprint::FINGERPRINT.add_to(&mut m).unwrap();
+            m.raw
+        };
+        assert_eq!(verdict(&signed(secret), pubip, Some(secret)), Verdict::Pass);
+        assert_eq!(verdict(&signed("other"), pubip, Some(secret)), Verdict::Unauth);
         let mut l = Limiter::default();
         let ip: IpAddr = "198.51.100.1".parse().unwrap();
         let ok = (0..100).filter(|_| l.allow(ip)).count();
