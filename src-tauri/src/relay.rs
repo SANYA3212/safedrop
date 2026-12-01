@@ -36,6 +36,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// входящих каналов одновременно (как у прямых серверов сигналов и файлов)
 const SIG_SLOTS: usize = 128;
 const FILE_SLOTS: usize = 32;
+/// Больше контактов из списка сервера сами не добавляем (свои — сколько угодно).
+const MAX_AUTO_PEERS: usize = 1024;
 
 pub const MODE_P2P: &str = "p2p";
 pub const MODE_SERVER: &str = "server";
@@ -1114,6 +1116,9 @@ pub async fn apply_presence(app: &AppHandle) {
                         p.last_seen = Some(now.clone());
                     }
                 }
+                // список сервера не раздувает контакты без конца: пользователь
+                // сервера мог бы подключаться с новыми ключами снова и снова
+                None if g.len() >= MAX_AUTO_PEERS => {}
                 None => {
                     let name = if info.name.is_empty() { ip.clone() } else { info.name.clone() };
                     g.insert(

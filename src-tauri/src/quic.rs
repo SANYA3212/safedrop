@@ -16,6 +16,23 @@ pub(crate) const MAX_LINE: usize = 12 * 1024 * 1024;
 /// Входящих QUIC-соединений и потоков одновременно (на весь SafeDrop).
 const QUIC_CONNS: usize = 64;
 const QUIC_STREAMS: usize = 128;
+const QUIC_CONNS_PER_IP: usize = 8;
+const QUIC_STREAMS_PER_CONN: usize = 16;
+
+/// Место одного адреса в счётчике соединений (освобождается вместе с задачей).
+struct IpSlot(Arc<std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>>, std::net::IpAddr);
+
+impl Drop for IpSlot {
+    fn drop(&mut self) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = m.get_mut(&self.1) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                m.remove(&self.1);
+            }
+        }
+    }
+}
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const STREAM_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -223,9 +240,23 @@ pub async fn run_quic_server(app: AppHandle, port: u16) {
     println!("SafeDrop QUIC on {addr}");
     // как у TCP-серверов: общий предел соединений и потоков, иначе каждый
     // поток держит до MAX_LINE (12 МиБ) и сто потоков на соединение — это ГиБ
+    // Пределы и на один адрес: иначе один посторонний занимал бы общий предел
+    // и QUIC переставал работать для всех.
     let conn_slots = Arc::new(tokio::sync::Semaphore::new(QUIC_CONNS));
     let stream_slots = Arc::new(tokio::sync::Semaphore::new(QUIC_STREAMS));
+    let per_ip: Arc<std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>> = Default::default();
     while let Some(incoming) = endpoint.accept().await {
+        let rip = incoming.remote_address().ip();
+        let ip_ok = {
+            let mut m = per_ip.lock().unwrap_or_else(|e| e.into_inner());
+            let n = m.entry(rip).or_insert(0);
+            if *n >= QUIC_CONNS_PER_IP { false } else { *n += 1; true }
+        };
+        if !ip_ok {
+            incoming.refuse();
+            continue;
+        }
+        let ip_slot = IpSlot(per_ip.clone(), rip);
         let Ok(conn_permit) = conn_slots.clone().try_acquire_owned() else {
             incoming.refuse();
             continue;
@@ -234,6 +265,8 @@ pub async fn run_quic_server(app: AppHandle, port: u16) {
         let app2 = app.clone();
         tokio::spawn(async move {
             let _conn_permit = conn_permit;
+            let _ip_slot = ip_slot;
+            let conn_streams = Arc::new(tokio::sync::Semaphore::new(QUIC_STREAMS_PER_CONN));
             let conn = match incoming.await {
                 Ok(c) => c,
                 Err(_) => return,
@@ -250,6 +283,10 @@ pub async fn run_quic_server(app: AppHandle, port: u16) {
                     Ok(s) => s,
                     Err(_) => break,
                 };
+                let Ok(own_permit) = conn_streams.clone().try_acquire_owned() else {
+                    drop((send, recv));
+                    continue;
+                };
                 let Ok(stream_permit) = stream_slots.clone().try_acquire_owned() else {
                     drop((send, recv));
                     continue;
@@ -258,6 +295,7 @@ pub async fn run_quic_server(app: AppHandle, port: u16) {
                 let ip3 = ip.clone();
                 tokio::spawn(async move {
                     let _stream_permit = stream_permit;
+                    let _own_permit = own_permit;
                     if let Err(e) = handle_quic_stream(app3, send, recv, ip3).await {
                         eprintln!("quic stream error: {e}");
                     }

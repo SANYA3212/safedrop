@@ -9,9 +9,10 @@
 //! провайдер «петлю» на белый IP), а получателю показывается белый адрес,
 //! как и положено по TURN.
 
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use turn::auth::{generate_long_term_credentials, LongTermAuthHandler};
@@ -46,10 +47,12 @@ pub async fn start(port: u16, public_ip: Ipv4Addr, min_port: u16, max_port: u16)
     let sock = tokio::net::UdpSocket::bind(("0.0.0.0", port))
         .await
         .map_err(|e| format!("TURN: UDP {port}: {e}"))?;
+    let live: Live = Arc::new(Mutex::new(HashSet::new()));
+    let guard = GuardConn { sock, public_ip, lim: Mutex::new(Limiter::default()) };
     let server = Server::new(ServerConfig {
         conn_configs: vec![ConnConfig {
-            conn: Arc::new(sock),
-            relay_addr_generator: Box::new(LoopRelay { public_ip, min_port, max_port }),
+            conn: Arc::new(guard),
+            relay_addr_generator: Box::new(LoopRelay { public_ip, min_port, max_port, live }),
         }],
         realm: "safedrop".into(),
         auth_handler: Arc::new(LongTermAuthHandler::new(secret.clone())),
@@ -61,10 +64,15 @@ pub async fn start(port: u16, public_ip: Ipv4Addr, min_port: u16, max_port: u16)
     Ok(Turn { _server: server, secret, port })
 }
 
+/// Порты, на которых сейчас живут выделенные адреса (только между ними и
+/// пересылаем: другая служба на порту из диапазона не достижима через TURN).
+type Live = Arc<Mutex<HashSet<u16>>>;
+
 struct LoopRelay {
     public_ip: Ipv4Addr,
     min_port: u16,
     max_port: u16,
+    live: Live,
 }
 
 #[async_trait]
@@ -96,7 +104,8 @@ impl RelayAddressGenerator for LoopRelay {
         };
         for p in tries {
             if let Ok(sock) = tokio::net::UdpSocket::bind(("0.0.0.0", p)).await {
-                let conn = LoopConn { sock, public_ip: self.public_ip, min_port: self.min_port, max_port: self.max_port };
+                self.live.lock().unwrap_or_else(|e| e.into_inner()).insert(p);
+                let conn = LoopConn { sock, public_ip: self.public_ip, min_port: self.min_port, max_port: self.max_port, live: self.live.clone(), port: p };
                 return Ok((Arc::new(conn), SocketAddr::new(IpAddr::V4(self.public_ip), p)));
             }
         }
@@ -110,11 +119,181 @@ struct LoopConn {
     public_ip: Ipv4Addr,
     min_port: u16,
     max_port: u16,
+    live: Live,
+    port: u16,
 }
 
 impl LoopConn {
     fn ours(&self, port: u16) -> bool {
-        (self.min_port..=self.max_port).contains(&port)
+        (self.min_port..=self.max_port).contains(&port) && self.live.lock().unwrap_or_else(|e| e.into_inner()).contains(&port)
+    }
+}
+
+impl Drop for LoopConn {
+    fn drop(&mut self) {
+        self.live.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.port);
+    }
+}
+
+// ---------- фильтр перед TURN-библиотекой ----------
+
+/// Запросов без пароля (они создают запись nonce на час) в секунду: всего и с
+/// одного адреса. Звонок делает один-два таких запроса.
+const UNAUTH_RATE: f64 = 20.0;
+const UNAUTH_BURST: f64 = 40.0;
+const UNAUTH_RATE_IP: f64 = 5.0;
+const UNAUTH_BURST_IP: f64 = 10.0;
+
+struct Bucket {
+    tokens: f64,
+    at: Instant,
+}
+
+impl Bucket {
+    fn new(burst: f64) -> Self {
+        Bucket { tokens: burst, at: Instant::now() }
+    }
+    fn take(&mut self, rate: f64, burst: f64) -> bool {
+        let now = Instant::now();
+        self.tokens = (self.tokens + now.duration_since(self.at).as_secs_f64() * rate).min(burst);
+        self.at = now;
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+struct Limiter {
+    global: Bucket,
+    per_ip: HashMap<IpAddr, Bucket>,
+}
+
+impl Default for Limiter {
+    fn default() -> Self {
+        Limiter { global: Bucket::new(UNAUTH_BURST), per_ip: HashMap::new() }
+    }
+}
+
+impl Limiter {
+    fn allow(&mut self, ip: IpAddr) -> bool {
+        if self.per_ip.len() > 10_000 {
+            self.per_ip.clear();
+        }
+        let b = self.per_ip.entry(ip).or_insert_with(|| Bucket::new(UNAUTH_BURST_IP));
+        b.take(UNAUTH_RATE_IP, UNAUTH_BURST_IP) && self.global.take(UNAUTH_RATE, UNAUTH_BURST)
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    Pass,
+    /// запрос без MESSAGE-INTEGRITY — пропустить только в пределах лимита
+    Unauth,
+    Drop,
+}
+
+const STUN_COOKIE: u32 = 0x2112_A442;
+
+/// Разобрать STUN-заголовок и атрибуты (без копирования). Не STUN — пропустить
+/// как есть (ChannelData и мусор разбирает сама библиотека).
+fn verdict(pkt: &[u8], public_ip: Ipv4Addr) -> Verdict {
+    if pkt.len() < 20 || pkt[0] & 0xC0 != 0 || u32::from_be_bytes([pkt[4], pkt[5], pkt[6], pkt[7]]) != STUN_COOKIE {
+        return Verdict::Pass;
+    }
+    let typ = u16::from_be_bytes([pkt[0], pkt[1]]);
+    if typ & 0x0110 != 0 {
+        return Verdict::Pass; // не запрос (индикация или ответ)
+    }
+    let method = (typ & 0x000F) | ((typ & 0x00E0) >> 1) | ((typ & 0x3E00) >> 2);
+    // Allocate, Refresh, CreatePermission, ChannelBind
+    if !matches!(method, 0x003 | 0x004 | 0x008 | 0x009) {
+        return Verdict::Pass;
+    }
+    let end = (20 + u16::from_be_bytes([pkt[2], pkt[3]]) as usize).min(pkt.len());
+    let mut i = 20;
+    let mut has_mi = false;
+    while i + 4 <= end {
+        let at = u16::from_be_bytes([pkt[i], pkt[i + 1]]);
+        let len = u16::from_be_bytes([pkt[i + 2], pkt[i + 3]]) as usize;
+        let v = &pkt[i + 4..(i + 4 + len).min(end)];
+        match at {
+            0x0008 => has_mi = true,
+            // XOR-PEER-ADDRESS: разрешения и каналы — только к нашим же адресам;
+            // иначе каждый новый IP — запись и таймер у библиотеки, без предела
+            0x0012 if matches!(method, 0x008 | 0x009) => {
+                if v.len() < 8 || v[1] != 0x01 {
+                    return Verdict::Drop;
+                }
+                let c = STUN_COOKIE.to_be_bytes();
+                let ip = Ipv4Addr::new(v[4] ^ c[0], v[5] ^ c[1], v[6] ^ c[2], v[7] ^ c[3]);
+                if ip != public_ip && !ip.is_loopback() {
+                    return Verdict::Drop;
+                }
+            }
+            _ => {}
+        }
+        i += 4 + ((len + 3) & !3);
+    }
+    if has_mi { Verdict::Pass } else { Verdict::Unauth }
+}
+
+/// Сокет TURN (порт 3478) с фильтром: см. `verdict`.
+struct GuardConn {
+    sock: tokio::net::UdpSocket,
+    public_ip: Ipv4Addr,
+    lim: Mutex<Limiter>,
+}
+
+#[async_trait]
+impl Conn for GuardConn {
+    async fn connect(&self, addr: SocketAddr) -> webrtc_util::Result<()> {
+        Ok(self.sock.connect(addr).await?)
+    }
+
+    async fn recv(&self, buf: &mut [u8]) -> webrtc_util::Result<usize> {
+        Ok(self.recv_from(buf).await?.0)
+    }
+
+    async fn recv_from(&self, buf: &mut [u8]) -> webrtc_util::Result<(usize, SocketAddr)> {
+        loop {
+            let (n, src) = self.sock.recv_from(buf).await?;
+            match verdict(&buf[..n], self.public_ip) {
+                Verdict::Pass => return Ok((n, src)),
+                Verdict::Drop => {}
+                Verdict::Unauth => {
+                    if self.lim.lock().unwrap_or_else(|e| e.into_inner()).allow(src.ip()) {
+                        return Ok((n, src));
+                    }
+                }
+            }
+        }
+    }
+
+    async fn send(&self, buf: &[u8]) -> webrtc_util::Result<usize> {
+        Ok(self.sock.send(buf).await?)
+    }
+
+    async fn send_to(&self, buf: &[u8], target: SocketAddr) -> webrtc_util::Result<usize> {
+        Ok(self.sock.send_to(buf, target).await?)
+    }
+
+    fn local_addr(&self) -> webrtc_util::Result<SocketAddr> {
+        Ok(self.sock.local_addr()?)
+    }
+
+    fn remote_addr(&self) -> Option<SocketAddr> {
+        None
+    }
+
+    async fn close(&self) -> webrtc_util::Result<()> {
+        Ok(())
+    }
+
+    fn as_any(&self) -> &(dyn std::any::Any + Send + Sync) {
+        self
     }
 }
 
@@ -201,5 +380,58 @@ mod tests {
         assert_eq!(source(a([127, 0, 0, 1], 50004), pubip, ours), Some(a([203, 0, 113, 7], 50004)));
         assert_eq!(source(a([127, 0, 0, 1], 9999), pubip, ours), None);
         assert_eq!(source(a([8, 8, 8, 8], 50004), pubip, ours), None);
+    }
+
+    /// STUN-запрос: тип, атрибуты (тип, значение) — с выравниванием по 4.
+    fn stun(typ: u16, attrs: &[(u16, Vec<u8>)]) -> Vec<u8> {
+        let mut body = Vec::new();
+        for (t, v) in attrs {
+            body.extend_from_slice(&t.to_be_bytes());
+            body.extend_from_slice(&(v.len() as u16).to_be_bytes());
+            body.extend_from_slice(v);
+            while body.len() % 4 != 0 {
+                body.push(0);
+            }
+        }
+        let mut p = typ.to_be_bytes().to_vec();
+        p.extend_from_slice(&(body.len() as u16).to_be_bytes());
+        p.extend_from_slice(&STUN_COOKIE.to_be_bytes());
+        p.extend_from_slice(&[7u8; 12]);
+        p.extend_from_slice(&body);
+        p
+    }
+
+    fn xor_peer(ip: [u8; 4], port: u16) -> Vec<u8> {
+        let c = STUN_COOKIE.to_be_bytes();
+        let xp = port ^ 0x2112;
+        let mut v = vec![0, 1];
+        v.extend_from_slice(&xp.to_be_bytes());
+        v.extend((0..4).map(|i| ip[i] ^ c[i]));
+        v
+    }
+
+    #[test]
+    fn guard_limits_unauthenticated_and_foreign_permissions() {
+        let pubip = Ipv4Addr::new(203, 0, 113, 7);
+        let mi = (0x0008u16, vec![0u8; 20]);
+        // Allocate без пароля — под лимитом; с паролем — как есть
+        assert_eq!(verdict(&stun(0x0003, &[]), pubip), Verdict::Unauth);
+        assert_eq!(verdict(&stun(0x0003, &[mi.clone()]), pubip), Verdict::Pass);
+        // Binding, ответы и ChannelData не трогаем
+        assert_eq!(verdict(&stun(0x0001, &[]), pubip), Verdict::Pass);
+        assert_eq!(verdict(&stun(0x0103, &[]), pubip), Verdict::Pass);
+        assert_eq!(verdict(&[0x40, 0, 0, 4, 1, 2, 3, 4], pubip), Verdict::Pass);
+        // CreatePermission: к своему адресу — да, к чужому — выбросить
+        assert_eq!(verdict(&stun(0x0008, &[(0x0012, xor_peer([203, 0, 113, 7], 49200)), mi.clone()]), pubip), Verdict::Pass);
+        assert_eq!(verdict(&stun(0x0008, &[(0x0012, xor_peer([8, 8, 8, 8], 49200)), mi.clone()]), pubip), Verdict::Drop);
+        assert_eq!(verdict(&stun(0x0009, &[(0x0012, xor_peer([10, 0, 0, 1], 53)), mi.clone()]), pubip), Verdict::Drop);
+        // обрезанный пакет не роняет разбор
+        let mut cut = stun(0x0008, &[(0x0012, xor_peer([8, 8, 8, 8], 1))]);
+        cut.truncate(26);
+        let _ = verdict(&cut, pubip);
+        let mut l = Limiter::default();
+        let ip: IpAddr = "198.51.100.1".parse().unwrap();
+        let ok = (0..100).filter(|_| l.allow(ip)).count();
+        assert!(ok <= UNAUTH_BURST_IP as usize + 1, "{ok}");
     }
 }
