@@ -285,8 +285,8 @@ class RingWatcher(private val ctx: Context) {
       try {
         val r = BufferedReader(InputStreamReader(s.inputStream, Charsets.UTF_8))
         while (running) {
-          val line = r.readLine() ?: break
-          if (line.length > 64 * 1024) continue
+          // строка без конца не должна съесть память сторожа
+          val line = readLineLimited(r, 64 * 1024) ?: break
           val m = try { JSONObject(line) } catch (e: Exception) { continue }
           when (m.optString("t")) {
             "deny" -> { Thread.sleep(600_000); return }
@@ -300,23 +300,63 @@ class RingWatcher(private val ctx: Context) {
     }
   }
 
+  /** Строка до `
+`, не длиннее `max` символов (длиннее — обрыв соединения). */
+  private fun readLineLimited(r: java.io.Reader, max: Int): String? {
+    val out = StringBuilder()
+    while (true) {
+      val c = r.read()
+      if (c == -1) return if (out.isEmpty()) null else out.toString()
+      if (c == '
+'.code) return out.toString().removeSuffix("
+")
+      if (out.length >= max) throw java.io.IOException("control line too long")
+      out.append(c.toChar())
+    }
+  }
+
+  /** Имя контакта `sd-<ID>` из peers.json; null — не контакт. */
+  private fun contactName(ip: String): String? {
+    val list = try { org.json.JSONArray(File(ctx.filesDir, "peers.json").readText()) } catch (e: Exception) { return null }
+    for (i in 0 until list.length()) {
+      val p = list.optJSONObject(i) ?: continue
+      val ips = p.optJSONArray("ips")
+      var match = p.optString("ip") == ip
+      if (!match && ips != null) for (j in 0 until ips.length()) if (ips.optString(j) == ip) { match = true; break }
+      if (match) return p.optString("name").ifBlank { p.optString("nickname") }
+    }
+    return null
+  }
+
+  private val ringHandler = android.os.Handler(android.os.Looper.getMainLooper())
+  @Volatile private var pendingRing: Runnable? = null
+
   private fun onRing(from: String, name: String, state: String) {
     if (from.length != 64 || !from.all { it in '0'..'9' || it in 'a'..'f' }) return
     val ip = "sd-$from"
-    val who = name.filter { !it.isISOControl() }.take(64).ifBlank { "SafeDrop" }
+    // звонок на весь экран — только от своего контакта: «ring» может прислать
+    // любой пользователь сервера, а имя в нём задаёт сервер
+    val known = contactName(ip) ?: return
+    val who = known.ifBlank { name }.filter { !it.isISOControl() }.take(64).ifBlank { "SafeDrop" }
     when (state) {
       "" -> {
         ringingFrom = from
         ringingName = who
         // сам SafeDrop жив и звонок получил — звонит он; сторож — только если
         // его нет (смахнули, система закрыла): ждём, успел ли он показать звонок
-        Thread {
-          try { Thread.sleep(2_500) } catch (e: InterruptedException) { return@Thread }
-          if (ringingFrom != from || mainOnScreen(ctx) || callShown(ctx)) return@Thread
+        // одна отложенная проверка на звонок: повторные ring её заменяют,
+        // а не плодят по потоку на кадр
+        pendingRing?.let { ringHandler.removeCallbacks(it) }
+        val task = Runnable {
+          if (ringingFrom != from || mainOnScreen(ctx) || callShown(ctx)) return@Runnable
           CallNotifier.show(ctx, ip, newToken(ctx, ip), who, "Входящий звонок")
-        }.start()
+        }
+        pendingRing = task
+        ringHandler.postDelayed(task, 2_500)
       }
       "stop" -> if (ringingFrom == from) {
+        pendingRing?.let { ringHandler.removeCallbacks(it) }
+        pendingRing = null
         ringingFrom = ""
         forgetToken(ctx)
         CallNotifier.missed(ctx, "Пропущенный звонок", ringingName)

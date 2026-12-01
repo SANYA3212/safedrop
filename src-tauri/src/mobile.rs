@@ -614,7 +614,7 @@ pub fn call_gone(ip: &str, missed: bool) {
 /// Новая страница: отдать ей звонок, который пришёл без неё. true — его уже
 /// приняли кнопкой «Ответить» в уведомлении (страница сразу отвечает).
 #[tauri::command]
-pub fn m_replay_call(app: AppHandle) -> bool {
+pub fn m_replay_call(app: AppHandle) -> Option<String> {
     use tauri::Emitter;
     let p = {
         let mut g = pending_call().lock().unwrap_or_else(|e| e.into_inner());
@@ -622,18 +622,20 @@ pub fn m_replay_call(app: AppHandle) -> bool {
             Some(p) if p.at.elapsed() < CALL_WAIT => {}
             _ => {
                 *g = None;
-                return false;
+                return None;
             }
         }
         g.take()
     };
-    let Some(p) = p else { return false };
+    let p = p?;
     let _ = app.emit("safedrop-call-offer", p.offer.clone());
     for ice in &p.ice {
         let _ = app.emit("safedrop-ice", ice.clone());
     }
     // ответ ещё может прийти: звонок остаётся «ждущим» до ответа страницы
-    let answer = p.answer;
+    // странице — адрес именно того звонка, на который нажали «Ответить»:
+    // «ответить на любой» мог бы принять звонок другого контакта
+    let answer = p.answer.then(|| p.ip.clone());
     *pending_call().lock().unwrap_or_else(|e| e.into_inner()) = Some(PendingCall { ice: Vec::new(), ..p });
     answer
 }
