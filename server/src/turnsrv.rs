@@ -15,7 +15,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use turn::auth::{generate_long_term_credentials, LongTermAuthHandler};
 use turn::relay::RelayAddressGenerator;
 use turn::server::config::{ConnConfig, ServerConfig};
 use turn::server::Server;
@@ -31,11 +30,94 @@ pub struct Turn {
 }
 
 impl Turn {
-    /// Имя и пароль TURN (по общему секрету, как в coturn `use-auth-secret`).
-    pub fn credentials(&self) -> Option<(String, String, u64)> {
-        let (user, cred) = generate_long_term_credentials(&self.secret, CRED_TTL).ok()?;
-        let expires = user.parse::<u64>().unwrap_or(0);
-        Some((user, cred, expires))
+    /// Имя и пароль TURN для пользователя `id` (см. `credentials_for`).
+    pub fn credentials(&self, id: &str) -> Option<(String, String, u64)> {
+        credentials_for(&self.secret, id)
+    }
+}
+
+/// Имя и пароль TURN для пользователя `id`: «срок:начало ID», пароль — по
+/// общему секрету (как в coturn `use-auth-secret`). Имя своё у каждого
+/// пользователя: по нему считается, сколько адресов TURN он занимает.
+/// Клиент имя не разбирает, а только передаёт браузеру — старые версии
+/// работают как прежде.
+fn credentials_for(secret: &str, id: &str) -> Option<(String, String, u64)> {
+    let expires = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() + CRED_TTL.as_secs();
+    let tag: String = id.chars().filter(|c| c.is_ascii_hexdigit()).take(USER_TAG).collect();
+    let user = format!("{expires}:{tag}");
+    let cred = long_term_password(secret, &user);
+    Some((user, cred, expires))
+}
+
+/// Сколько символов ID пользователя в имени TURN.
+const USER_TAG: usize = 16;
+
+/// Пароль TURN для имени: base64(HMAC-SHA1(секрет, имя)).
+fn long_term_password(secret: &str, user: &str) -> String {
+    use base64::Engine;
+    let mac = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret.as_bytes()), user.as_bytes());
+    base64::engine::general_purpose::STANDARD.encode(mac.as_ref())
+}
+
+/// Имя TURN → (до какого времени действует, чьё). Старый вид — одно число.
+fn parse_user(user: &str) -> Option<(u64, &str)> {
+    let (exp, who) = user.split_once(':').unwrap_or((user, ""));
+    if who.len() > USER_TAG || !who.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some((exp.parse().ok()?, who))
+}
+
+/// Действующее имя: не просрочено и не слишком далеко в будущем.
+fn user_fresh(user: &str) -> Option<&str> {
+    let (until, who) = parse_user(user)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    (until >= now && until <= now + 2 * CRED_TTL.as_secs()).then_some(who)
+}
+
+/// Проверка входа в TURN по нашим именам «срок:чьё».
+struct UserAuth {
+    secret: String,
+}
+
+impl turn::auth::AuthHandler for UserAuth {
+    fn password_algorithms(&self) -> Vec<u16> {
+        vec![2, 1]
+    }
+
+    fn auth_handle_algorithm(&self, username: &str, realm: &str, _src: SocketAddr, algorithm: u16) -> Result<Vec<u8>, turn::Error> {
+        if user_fresh(username).is_none() {
+            return Err(turn::Error::Other(format!("TURN: неверное или просроченное имя {username}")));
+        }
+        let password = long_term_password(&self.secret, username);
+        turn::auth::generate_auth_key_algorithm(username, realm, &password, algorithm)
+    }
+
+    fn auth_handle(&self, username: &str, realm: &str, src: SocketAddr) -> Result<Vec<u8>, turn::Error> {
+        self.auth_handle_algorithm(username, realm, src, 1)
+    }
+}
+
+/// Сколько разных клиентских адресов (а значит, выделенных портов TURN) может
+/// одновременно держать один пользователь. Звонок — 1–2, с показом экрана и
+/// группой — больше; весь диапазон портов один человек больше не займёт.
+const ALLOCS_PER_USER: usize = 12;
+/// Адрес без подписанных запросов столько времени — его выделение истекло.
+const ALLOC_IDLE: Duration = Duration::from_secs(600);
+
+#[derive(Default)]
+struct Quota(HashMap<String, HashMap<SocketAddr, std::time::Instant>>);
+
+impl Quota {
+    /// Подписанный запрос пользователя `who` с адреса `src`; `alloc` — Allocate.
+    fn allow(&mut self, who: &str, src: SocketAddr, alloc: bool, now: std::time::Instant) -> bool {
+        let addrs = self.0.entry(who.to_string()).or_default();
+        addrs.retain(|_, t| now.duration_since(*t) < ALLOC_IDLE);
+        if alloc && !addrs.contains_key(&src) && addrs.len() >= ALLOCS_PER_USER {
+            return false;
+        }
+        addrs.insert(src, now);
+        true
     }
 }
 
@@ -48,14 +130,14 @@ pub async fn start(port: u16, public_ip: Ipv4Addr, min_port: u16, max_port: u16)
         .await
         .map_err(|e| format!("TURN: UDP {port}: {e}"))?;
     let live: Live = Arc::new(Mutex::new(HashSet::new()));
-    let guard = GuardConn { sock, public_ip, secret: secret.clone(), lim: Mutex::new(Limiter::default()) };
+    let guard = GuardConn { sock, public_ip, secret: secret.clone(), lim: Mutex::new(Limiter::default()), quota: Mutex::new(Quota::default()) };
     let server = Server::new(ServerConfig {
         conn_configs: vec![ConnConfig {
             conn: Arc::new(guard),
             relay_addr_generator: Box::new(LoopRelay { public_ip, min_port, max_port, live }),
         }],
         realm: REALM.into(),
-        auth_handler: Arc::new(LongTermAuthHandler::new(secret.clone())),
+        auth_handler: Arc::new(UserAuth { secret: secret.clone() }),
         channel_bind_timeout: Duration::from_secs(0),
         alloc_close_notify: None,
     })
@@ -205,8 +287,9 @@ enum Verdict {
     Pass,
     /// запрос, создающий состояние, — пропустить только в пределах лимита
     Unauth,
-    /// подписано верным действующим паролем TURN — свой лимит на адрес
-    Signed,
+    /// подписано верным действующим паролем TURN — свой лимит на адрес;
+    /// чьё имя и Allocate ли это (для квоты адресов на пользователя)
+    Signed { who: String, alloc: bool },
     Drop,
 }
 
@@ -263,7 +346,10 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr, secret: Option<&str>) -> Verdict {
         }
         i += 4 + ((len + 3) & !3);
     }
-    if signed { Verdict::Signed } else { Verdict::Unauth }
+    match (signed, user.and_then(|u| std::str::from_utf8(u).ok()).and_then(user_fresh)) {
+        (true, Some(who)) => Verdict::Signed { who: who.to_string(), alloc: method == 0x003 },
+        _ => Verdict::Unauth,
+    }
 }
 
 /// Подпись запроса (RFC 5389 §15.4) ключом долгосрочных данных TURN:
@@ -271,11 +357,9 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr, secret: Option<&str>) -> Verdict {
 fn mi_ok(pkt: &[u8], mi_at: usize, user: &[u8], mi: &[u8], secret: &str) -> bool {
     use base64::Engine;
     let Ok(user) = std::str::from_utf8(user) else { return false };
-    // имя TURN — время, до которого действуют данные: просроченные не в счёт
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    match user.parse::<u64>() {
-        Ok(until) if until >= now && until <= now + 2 * CRED_TTL.as_secs() => {}
-        _ => return false,
+    // имя TURN — «срок:чьё»: просроченные не в счёт
+    if user_fresh(user).is_none() {
+        return false;
     }
     let pass = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret.as_bytes()), user.as_bytes());
     let pass = base64::engine::general_purpose::STANDARD.encode(pass.as_ref());
@@ -293,6 +377,7 @@ const REALM: &str = "safedrop";
 struct GuardConn {
     sock: tokio::net::UdpSocket,
     public_ip: Ipv4Addr,
+    quota: Mutex<Quota>,
     secret: String,
     lim: Mutex<Limiter>,
 }
@@ -312,8 +397,9 @@ impl Conn for GuardConn {
             let (n, src) = self.sock.recv_from(buf).await?;
             match verdict(&buf[..n], self.public_ip, Some(&self.secret)) {
                 Verdict::Pass => return Ok((n, src)),
-                Verdict::Signed => {
-                    if self.lim.lock().unwrap_or_else(|e| e.into_inner()).allow_signed(src.ip()) {
+                Verdict::Signed { who, alloc } => {
+                    let quota_ok = self.quota.lock().unwrap_or_else(|e| e.into_inner()).allow(&who, src, alloc, std::time::Instant::now());
+                    if quota_ok && self.lim.lock().unwrap_or_else(|e| e.into_inner()).allow_signed(src.ip()) {
                         return Ok((n, src));
                     }
                 }
@@ -487,12 +573,10 @@ mod tests {
         // настоящая подпись (как у браузера) — без лимита, чужим ключом — под лимит
         let secret = "s3cr3t";
         let signed = |sec: &str| {
-            use base64::Engine;
             use stun::message::{Message, Setter};
-            let user = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 3600).to_string();
+            let user = format!("{}:0123abcd", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 3600);
             let user = user.as_str();
-            let pass = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, sec.as_bytes()), user.as_bytes());
-            let pass = base64::engine::general_purpose::STANDARD.encode(pass.as_ref());
+            let pass = long_term_password(sec, user);
             let mut m = Message::new();
             m.set_type(stun::message::MessageType::new(stun::message::METHOD_ALLOCATE, stun::message::CLASS_REQUEST));
             m.new_transaction_id().unwrap();
@@ -504,11 +588,37 @@ mod tests {
             stun::fingerprint::FINGERPRINT.add_to(&mut m).unwrap();
             m.raw
         };
-        assert_eq!(verdict(&signed(secret), pubip, Some(secret)), Verdict::Signed);
+        assert!(matches!(verdict(&signed(secret), pubip, Some(secret)), Verdict::Signed { ref who, alloc: true } if who == "0123abcd"));
         assert_eq!(verdict(&signed("other"), pubip, Some(secret)), Verdict::Unauth);
         let mut l = Limiter::default();
         let ip: IpAddr = "198.51.100.1".parse().unwrap();
         let ok = (0..100).filter(|_| l.allow(ip)).count();
         assert!(ok <= UNAUTH_BURST_IP as usize + 1, "{ok}");
+    }
+
+    #[test]
+    fn per_user_names_and_allocation_quota() {
+        use turn::auth::AuthHandler;
+        // имя своё у каждого и проверяется сервером TURN
+        let auth = UserAuth { secret: "s".into() };
+        let (u, p, exp) = credentials_for("s", &"ab".repeat(32)).unwrap();
+        assert_eq!(u, format!("{exp}:{}", "ab".repeat(8)));
+        assert_eq!(p, long_term_password("s", &u));
+        let src: SocketAddr = "198.51.100.1:5000".parse().unwrap();
+        assert!(auth.auth_handle(&u, REALM, src).is_ok());
+        assert!(auth.auth_handle("1:ab", REALM, src).is_err(), "просрочено");
+        assert!(auth.auth_handle("9999999999999:zz", REALM, src).is_err(), "чужой вид");
+        assert_eq!(parse_user("123"), Some((123, "")));
+        // квота адресов: 12 разных, 13-й Allocate — нет, повтор со старого — да
+        let mut q = Quota::default();
+        let now = std::time::Instant::now();
+        for i in 0..ALLOCS_PER_USER {
+            assert!(q.allow("u1", SocketAddr::from(([10, 0, 0, 1], 6000 + i as u16)), true, now));
+        }
+        assert!(!q.allow("u1", "10.0.0.1:7000".parse().unwrap(), true, now));
+        assert!(q.allow("u1", "10.0.0.1:6000".parse().unwrap(), true, now));
+        assert!(q.allow("u2", "10.0.0.1:7000".parse().unwrap(), true, now), "у другого своя квота");
+        // освободилось по времени
+        assert!(q.allow("u1", "10.0.0.1:7000".parse().unwrap(), true, now + ALLOC_IDLE + Duration::from_secs(1)));
     }
 }

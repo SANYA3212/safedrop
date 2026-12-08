@@ -376,9 +376,9 @@ fn peers_line(g: &HashMap<String, Vec<Client>>, me: u64) -> String {
 }
 
 impl Hub {
-    fn turn_info(&self) -> Option<TurnInfo> {
+    fn turn_info(&self, id: &str) -> Option<TurnInfo> {
         let t = self.turn.as_ref()?;
-        let (user, cred, expires) = t.credentials()?;
+        let (user, cred, expires) = t.credentials(id)?;
         Some(TurnInfo { port: t.port, user, cred, expires })
     }
 
@@ -660,7 +660,7 @@ async fn control(hub: Arc<Hub>, s: tokio_rustls::server::TlsStream<TcpStream>, i
         list.push(client);
     }
     eprintln!("{addr}: + {} «{}» {} {}{}", short(&id), clean_name(&name), clean_name(&ver), if form.is_empty() { "?" } else { &form }, if watch { " (сторож)" } else if quiet { " (вход по коду)" } else { "" });
-    let welcome = ToClient::Welcome { id: id.clone(), server_ver: VERSION.into(), turn: hub.turn_info(), multi: true };
+    let welcome = ToClient::Welcome { id: id.clone(), server_ver: VERSION.into(), turn: hub.turn_info(&id), multi: true };
     let _ = tx.try_send(line(&welcome));
     hub.broadcast_peers().await;
 
@@ -761,7 +761,7 @@ async fn control(hub: Arc<Hub>, s: tokio_rustls::server::TlsStream<TcpStream>, i
                 let _ = tx.try_send(line(&ToClient::Pong));
                 if turn_at.elapsed() >= TURN_REFRESH {
                     turn_at = Instant::now();
-                    if let Some(turn) = hub.turn_info() {
+                    if let Some(turn) = hub.turn_info(&id) {
                         let _ = tx.try_send(line(&ToClient::Turn { turn }));
                     }
                 }
