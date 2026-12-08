@@ -327,6 +327,21 @@ const SYNC_FOREIGN_MAX: usize = 512;
 /// Групп у нас всего и новых групп по приглашениям за один кадр.
 const MAX_GROUPS: usize = 256;
 const INVITES_PER_FRAME: usize = 4;
+/// Групп, в которых состоит один недоверенный отправитель: посторонний не
+/// займёт общий предел, и группа от друга всё равно создастся.
+const GROUPS_PER_SENDER: usize = 16;
+
+/// Можно ли завести ещё одну группу от этого отправителя (`pending` — уже
+/// принятые в этом кадре). Доверенным — вдвое больший общий предел и без
+/// предела на отправителя.
+fn may_add_group(groups: &[Group], src: &[String], trusted: bool, pending: usize) -> bool {
+    let total = groups.len() + pending;
+    if trusted {
+        return total < MAX_GROUPS * 2;
+    }
+    let by_sender = groups.iter().filter(|g| g.members.iter().any(|m| src.contains(m))).count() + pending;
+    total < MAX_GROUPS && by_sender < GROUPS_PER_SENDER
+}
 
 /// Merge group deletions, departures and re-joins, then relay newly learned
 /// records to the other participants so offline peers converge as well.
@@ -340,6 +355,10 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
         None => None,
     };
     let local_groups: Vec<Group> = if src_addrs.is_some() { state.groups.lock().await.clone() } else { Vec::new() };
+    let src_trusted = match source_ip {
+        Some(ip) => state.peers.lock().await.get(ip).is_some_and(|p| p.trusted),
+        None => true,
+    };
     // кому вообще можно пересылать: контакты и участники групп ДО этого кадра
     // (иначе участники только что присланной «группы» сразу стали бы «знакомыми»)
     let known: std::collections::HashSet<String> = {
@@ -452,7 +471,8 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             if invite && !trusted(&rejoin.group_id, &local) {
                 // приглашение создаёт у нас группу: не больше нескольких за кадр
                 // и не больше MAX_GROUPS всего (иначе их можно наплодить без конца)
-                if invites >= INVITES_PER_FRAME || local_groups.len() + invites >= MAX_GROUPS { continue; }
+                let src = src_addrs.as_deref().unwrap_or(&[]);
+                if invites >= INVITES_PER_FRAME || !may_add_group(&local_groups, src, src_trusted, invites) { continue; }
                 invites += 1;
             }
             if !local.rejoins.iter().any(|x| x.group_id == rejoin.group_id && x.member_ip == rejoin.member_ip) && !room(&rejoin.group_id, &local) { continue; }
@@ -746,6 +766,7 @@ pub(crate) async fn process_frame(
                 let group_name: String = group_name.chars().take(40).collect();
                 let meta = sync.metas.iter().find(|m| m.id == gid).cloned();
                 let src_addrs = sender_identity(&state, &ip).await.0;
+                let src_trusted = state.peers.lock().await.get(&ip).is_some_and(|p| p.trusted);
                 {
                     let mut gs = state.groups.lock().await;
                     if let Some(g) = gs.iter_mut().find(|x| x.id == gid) {
@@ -776,7 +797,7 @@ pub(crate) async fn process_frame(
                         }
                     } else {
                         // новую группу может начать кто угодно — но не бесконечно
-                        if gs.len() >= MAX_GROUPS {
+                        if !may_add_group(&gs, &src_addrs, src_trusted, 0) {
                             return Ok(());
                         }
                         let mut ms = members.clone();
