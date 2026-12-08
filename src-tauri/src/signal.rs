@@ -310,6 +310,35 @@ fn sync_for(sync: &GroupSyncState, groups: &[Group], addrs: &[String]) -> GroupS
     }
 }
 
+/// Что было при запуске: история пуста совсем (переустановка, «Сбросить всё»),
+/// когда запустились и какие адреса контактов уже были известны.
+struct Startup {
+    fresh: bool,
+    at: std::time::Instant,
+    known: std::collections::HashSet<String>,
+}
+
+fn startup() -> &'static std::sync::OnceLock<Startup> {
+    static S: std::sync::OnceLock<Startup> = std::sync::OnceLock::new();
+    &S
+}
+
+/// Запомнить состояние после загрузки чатов и контактов (один раз при старте).
+pub fn note_startup(chats_empty: bool, known: std::collections::HashSet<String>) {
+    let _ = startup().set(Startup { fresh: chats_empty, at: std::time::Instant::now(), known });
+}
+
+/// Из чьей копии истории можно вернуть «свои» сообщения в пустой чат: в первые
+/// 30 минут после запуска с пустой историей — от любого (переустановка: друзья
+/// возвращают переписку), иначе — только от контакта, известного до запуска.
+/// Новый собеседник на обжитом SafeDrop «твоих» слов вписать не может.
+fn restore_allowed(ip: &str) -> bool {
+    match startup().get() {
+        Some(s) => (s.fresh && s.at.elapsed() < std::time::Duration::from_secs(1800)) || s.known.contains(ip),
+        None => false,
+    }
+}
+
 /// Окна восстановления истории: (от кого, чат) → до какого времени принимать
 /// из его копии «свои» сообщения (чат был пуст, когда она начала приходить).
 fn restore_windows() -> &'static std::sync::Mutex<std::collections::HashMap<(String, String), std::time::Instant>> {
@@ -920,7 +949,7 @@ pub(crate) async fn process_frame(
                         .filter(|k| !k.starts_with("g:") || group_ids.contains(k))
                         .collect();
                     for k in &keys {
-                        if w.len() < 1024 && chats.get(k).map_or(true, |r| r.is_empty()) && !w.contains_key(&(ip.clone(), k.clone())) {
+                        if w.len() < 1024 && restore_allowed(&ip) && chats.get(k).map_or(true, |r| r.is_empty()) && !w.contains_key(&(ip.clone(), k.clone())) {
                             w.insert((ip.clone(), k.clone()), std::time::Instant::now() + std::time::Duration::from_secs(120));
                         }
                     }

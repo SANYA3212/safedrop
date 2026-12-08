@@ -2932,6 +2932,14 @@ pub fn run() {
     // один компьютер под несколькими адресами (LAN, Radmin, сервер) — один
     // контакт и один чат: склеить дубли, накопленные старыми версиями
     ident::merge_at_start(&st);
+    // для восстановления истории из чужих копий (signal::restore_allowed)
+    {
+        let empty = st.chats.try_lock().map(|c| c.values().all(|r| r.is_empty())).unwrap_or(false);
+        let known = st.peers.try_lock()
+            .map(|p| p.values().flat_map(|x| std::iter::once(x.ip.clone()).chain(x.ips.iter().cloned())).collect())
+            .unwrap_or_default();
+        signal::note_startup(empty, known);
+    }
     {
         let sync = st.group_sync.try_lock().map(|s| s.clone()).unwrap_or_default();
         let local_ips: std::collections::HashSet<String> = discovery::my_ips().into_iter().collect();
