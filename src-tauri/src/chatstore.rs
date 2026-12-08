@@ -45,13 +45,15 @@ pub struct Store {
     /// (хеш строки data:-ссылки, длина) -> ссылка `sdmedia:...`. Только ускорение:
     /// промах просто идёт обычным путём (декодирование, SHA-256, запись).
     cache: Mutex<HashMap<(u64, usize), String>>,
+    /// когда последний раз убирали ненужные картинки после записи
+    gc_at: Mutex<Option<std::time::Instant>>,
 }
 
 type MediaCache = Mutex<HashMap<(u64, usize), String>>;
 
 impl Store {
     pub fn new() -> Self {
-        Store { written: Mutex::new(HashMap::new()), guard: Mutex::new(0), seq: AtomicU64::new(0), cache: Mutex::new(HashMap::new()) }
+        Store { written: Mutex::new(HashMap::new()), guard: Mutex::new(0), seq: AtomicU64::new(0), cache: Mutex::new(HashMap::new()), gc_at: Mutex::new(None) }
     }
     fn written(&self) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
         self.written.lock().unwrap_or_else(|e| e.into_inner())
@@ -311,12 +313,14 @@ fn write_with(st: &Store, app_dir: &Path, snap: Snapshot) {
     let media = media_dir(app_dir);
     let _ = fs::create_dir_all(&dir);
     let mut live: HashSet<String> = HashSet::new();
+    let mut changed = false;
     for e in snap.entries {
         live.insert(e.name.clone());
         let Some(mut rows) = e.rows else { continue };
         if st.written().get(&e.name) == Some(&e.hash) {
             continue;
         }
+        changed = true;
         externalize_rows(&media, &mut rows, &st.cache);
         let file = ChatFile { key: e.key, messages: rows };
         let Ok(data) = serde_json::to_vec(&file) else { continue };
@@ -333,10 +337,58 @@ fn write_with(st: &Store, app_dir: &Path, snap: Snapshot) {
             let stem = p.file_stem().and_then(|x| x.to_str()).unwrap_or("");
             if !live.contains(stem) {
                 let _ = fs::remove_file(&p);
+                changed = true;
             }
         }
     }
     st.written().retain(|k, _| live.contains(k));
+    // картинки удалённых сообщений: раньше лежали в media/ до перезапуска (и
+    // сообщения с картинками, удалённые собеседником, копили их без конца)
+    if changed {
+        let mut last = st.gc_at.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_none_or(|t| t.elapsed() >= GC_EVERY) {
+            *last = Some(std::time::Instant::now());
+            drop(last);
+            gc_unused(st, app_dir);
+        }
+    }
+}
+
+/// Как часто после записи искать ненужные картинки (это чтение всех чатов).
+const GC_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Удалить картинки, на которые больше не ссылается ни один файл чата. Только
+/// если все файлы чатов прочитаны (нет `.bad` и старого `chats.json`): иначе
+/// можно удалить нужное. Вызывается под замком записи.
+fn gc_unused(st: &Store, app_dir: &Path) {
+    let dir = chats_dir(app_dir);
+    if has_bad_files(&dir) || legacy_path(app_dir).exists() {
+        return;
+    }
+    let Some(refs) = collect_refs_checked(&dir) else { return };
+    gc_media(&media_dir(app_dir), &refs);
+    // в кэше — ссылки на, возможно, удалённые файлы: следующая запись того же
+    // изображения должна заново положить его в media/
+    st.cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Ссылки на картинки во всех файлах чатов; None — какой-то файл не прочитался.
+fn collect_refs_checked(dir: &Path) -> Option<HashSet<String>> {
+    let mut refs = HashSet::new();
+    for ent in fs::read_dir(dir).ok()?.flatten() {
+        let p = ent.path();
+        if p.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let f = parse_chat_file(&p)?;
+        for m in &f.messages {
+            note_ref(&m.image, &mut refs);
+            for i in &m.images {
+                note_ref(i, &mut refs);
+            }
+        }
+    }
+    Some(refs)
 }
 
 // ---------- чтение ----------
@@ -769,6 +821,36 @@ mod tests {
         // попадание в кэш: ни декодирования, ни проверки файла
         assert_eq!(externalize_str(&media, &url, &cache).unwrap(), r1);
         assert!(!media.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deleted_message_image_is_removed_after_save() {
+        let dir = tmpdir("gcsave");
+        let st = Store::new();
+        let mut chats = Chats::new();
+        let url = png_url();
+        chats.insert("a".into(), vec![msg("1", &url), msg("2", "")]);
+        save_all(&st, &dir, &chats);
+        let media = media_dir(&dir);
+        assert_eq!(fs::read_dir(&media).unwrap().count(), 1);
+        // сообщение с картинкой удалено — после записи картинки на диске нет
+        chats.get_mut("a").unwrap().retain(|m| m.id != "1");
+        *st.gc_at.lock().unwrap() = None; // уборка не чаще раза в 2 минуты
+        save_all(&st, &dir, &chats);
+        assert_eq!(fs::read_dir(&media).unwrap().count(), 0);
+        // та же картинка снова — файл появляется заново (кэш сброшен)
+        chats.get_mut("a").unwrap().push(msg("3", &url));
+        *st.gc_at.lock().unwrap() = None;
+        save_all(&st, &dir, &chats);
+        assert_eq!(fs::read_dir(&media).unwrap().count(), 1);
+        assert_eq!(load(&dir).chats["a"].iter().find(|m| m.id == "3").unwrap().image, url);
+        // нечитаемый файл чата (при загрузке он стал .bad) — ничего не удаляем
+        fs::write(chats_dir(&dir).join("zzz.json.bad"), b"{broken").unwrap();
+        chats.get_mut("a").unwrap().retain(|m| m.id != "3");
+        *st.gc_at.lock().unwrap() = None;
+        save_all(&st, &dir, &chats);
+        assert_eq!(fs::read_dir(&media).unwrap().count(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 
