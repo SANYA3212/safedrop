@@ -324,6 +324,9 @@ const SYNC_MEMBERS_MAX: usize = 256;
 const SYNC_STORED_MAX: usize = 8192;
 /// Из них — о группах, где нас нет (их присылает кто угодно).
 const SYNC_FOREIGN_MAX: usize = 512;
+/// Групп у нас всего и новых групп по приглашениям за один кадр.
+const MAX_GROUPS: usize = 256;
+const INVITES_PER_FRAME: usize = 4;
 
 /// Merge group deletions, departures and re-joins, then relay newly learned
 /// records to the other participants so offline peers converge as well.
@@ -428,6 +431,7 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             }
         }
         let n_rej = take(incoming.rejoins.len());
+        let mut invites = 0usize;
         for mut rejoin in incoming.rejoins.into_iter().take(n_rej) {
             if rejoin.group_id.is_empty() || rejoin.member_ip.is_empty() || rejoin.group_id.len() > 128 || rejoin.member_ip.len() > 128 { continue; }
             // added by a current member, or an invite of us: to a group we never
@@ -445,6 +449,12 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             });
             let invite = for_me && (unknown(&rejoin.group_id, &local) || back);
             if !trusted(&rejoin.group_id, &local) && !invite { continue; }
+            if invite && !trusted(&rejoin.group_id, &local) {
+                // приглашение создаёт у нас группу: не больше нескольких за кадр
+                // и не больше MAX_GROUPS всего (иначе их можно наплодить без конца)
+                if invites >= INVITES_PER_FRAME || local_groups.len() + invites >= MAX_GROUPS { continue; }
+                invites += 1;
+            }
             if !local.rejoins.iter().any(|x| x.group_id == rejoin.group_id && x.member_ip == rejoin.member_ip) && !room(&rejoin.group_id, &local) { continue; }
             cap(&mut rejoin.members);
             if invite {
@@ -727,6 +737,13 @@ pub(crate) async fn process_frame(
                     return Ok(());
                 }
                 members.retain(|m| !my_ips.contains(m) && !sync.departures.iter().any(|d| d.group_id == gid && d.member_ip == *m));
+                // размеры из сети: ID группы, состав, название
+                if gid.is_empty() || gid.len() > 128 {
+                    return Ok(());
+                }
+                members.retain(|m| !m.is_empty() && m.len() <= 128);
+                members.truncate(SYNC_MEMBERS_MAX);
+                let group_name: String = group_name.chars().take(40).collect();
                 let meta = sync.metas.iter().find(|m| m.id == gid).cloned();
                 let src_addrs = sender_identity(&state, &ip).await.0;
                 {
@@ -758,6 +775,10 @@ pub(crate) async fn process_frame(
                             g.members.push(ip.clone());
                         }
                     } else {
+                        // новую группу может начать кто угодно — но не бесконечно
+                        if gs.len() >= MAX_GROUPS {
+                            return Ok(());
+                        }
                         let mut ms = members.clone();
                         if !ms.contains(&ip) {
                             ms.push(ip.clone());
