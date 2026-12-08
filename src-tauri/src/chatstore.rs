@@ -451,8 +451,8 @@ fn rename_legacy(app_dir: &Path) {
 }
 
 /// Записать все чаты в папку (для переноса); true, если всё удалось.
-fn write_all_into(dir: &Path, media: &Path, chats: &Chats) -> bool {
-    let cache = &store().cache;
+fn write_all_into(st: &Store, dir: &Path, media: &Path, chats: &Chats) -> bool {
+    let cache = &st.cache;
     if fs::create_dir_all(dir).is_err() {
         return false;
     }
@@ -532,6 +532,12 @@ fn gc_media(media: &Path, refs: &HashSet<String>) {
 ///      остаётся нетронутый `chats.json`, так что на любом шаге данные целы.
 /// Лишние картинки в `media/` удаляются только после полностью удачной загрузки.
 pub fn load(app_dir: &Path) -> Loaded {
+    load_with(store(), app_dir)
+}
+
+/// `load` с явным хранилищем: у приложения оно одно на процесс, а у каждого
+/// теста — своё (общее хранилище делили бы тесты, идущие одновременно).
+fn load_with(st: &Store, app_dir: &Path) -> Loaded {
     let dir = chats_dir(app_dir);
     let media = media_dir(app_dir);
     let legacy = legacy_path(app_dir);
@@ -570,7 +576,6 @@ pub fn load(app_dir: &Path) -> Loaded {
             sort_rows(&mut chats);
             let mut saved = true;
             if added {
-                let st = store();
                 st.written().clear();
                 let snap = snapshot_with(st, &chats);
                 write_with(st, app_dir, snap);
@@ -585,7 +590,7 @@ pub fn load(app_dir: &Path) -> Loaded {
         sort_rows(&mut old);
         let tmp = app_dir.join(MIGRATING_DIR);
         let _ = fs::remove_dir_all(&tmp);
-        let done = write_all_into(&tmp, &media, &old) && fs::rename(&tmp, &dir).is_ok();
+        let done = write_all_into(st, &tmp, &media, &old) && fs::rename(&tmp, &dir).is_ok();
         if done {
             rename_legacy(app_dir);
             refs = collect_refs_in_dir(&dir);
@@ -604,7 +609,7 @@ pub fn load(app_dir: &Path) -> Loaded {
         if !unsure && !has_bad_files(&dir) {
             gc_media(&media, &refs);
         }
-        seed(store(), &chats);
+        seed(st, &chats);
     }
     Loaded { chats, consistent: consistent && files_ok }
 }
@@ -661,6 +666,11 @@ mod tests {
 
     fn png_url() -> String {
         format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode([1u8, 2, 3, 4, 5, 250]))
+    }
+
+    /// Запуск приложения с чистым хранилищем — своим у каждого теста.
+    fn load(dir: &Path) -> Loaded {
+        load_with(&Store::new(), dir)
     }
 
     fn save_all(st: &Store, dir: &Path, chats: &Chats) {
