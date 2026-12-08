@@ -200,6 +200,9 @@ class RingWatcher(private val ctx: Context) {
 
   fun stop() {
     running = false
+    // отложенный показ звонка не должен сработать после выключения
+    pendingRing?.let { ringHandler.removeCallbacks(it) }
+    pendingRing = null
     if (current === this) current = null
     try { out?.close() } catch (e: Exception) {}
     thread?.interrupt()
@@ -247,6 +250,12 @@ class RingWatcher(private val ctx: Context) {
   }
 
   private fun session() {
+    // сервер говорит только TLS 1.3, а он в Android есть с 10 (API 29): на
+    // старых телефонах сторож не подключится — не пытаться каждые секунды
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      Thread.sleep(1_800_000)
+      return
+    }
     val dir = ctx.filesDir
     val conf = try { JSONObject(File(dir, "server.json").readText()) } catch (e: Exception) { null }
     val certFile = File(dir, "quic_cert.der")
@@ -314,7 +323,14 @@ class RingWatcher(private val ctx: Context) {
 
   /** Имя контакта `sd-<ID>` из peers.json; null — не контакт. */
   private fun contactName(ip: String): String? {
-    val list = try { org.json.JSONArray(File(ctx.filesDir, "peers.json").readText()) } catch (e: Exception) { return null }
+    // SafeDrop мог как раз переписывать файл: одна повторная попытка
+    var list: org.json.JSONArray? = null
+    for (attempt in 0 until 2) {
+      try { list = org.json.JSONArray(File(ctx.filesDir, "peers.json").readText()); break } catch (e: Exception) {
+        if (attempt == 0) try { Thread.sleep(150) } catch (ie: InterruptedException) { return null }
+      }
+    }
+    if (list == null) return null
     for (i in 0 until list.length()) {
       val p = list.optJSONObject(i) ?: continue
       val ips = p.optJSONArray("ips")
@@ -357,6 +373,14 @@ class RingWatcher(private val ctx: Context) {
         ringingFrom = ""
         forgetToken(ctx)
         CallNotifier.missed(ctx, "Пропущенный звонок", ringingName)
+      }
+      // звонок отклонили на другом своём устройстве — перестать звонить
+      "decline" -> if (ringingFrom == from) {
+        pendingRing?.let { ringHandler.removeCallbacks(it) }
+        pendingRing = null
+        ringingFrom = ""
+        forgetToken(ctx)
+        CallNotifier.cancel(ctx)
       }
     }
   }

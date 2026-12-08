@@ -698,7 +698,9 @@ pub extern "system" fn Java_com_safedrop_app_MainActivity_nativeAnswer(
     }
     let known = {
         let mut g = pending_call().lock().unwrap_or_else(|e| e.into_inner());
-        g.as_mut().filter(|p| p.ip == ip).map(|p| {
+        // устаревший ждущий звонок (не снятый вовремя) ключом не принимается:
+        // такой идёт в ветку None — там его проверит свежий токен сторожа
+        g.as_mut().filter(|p| p.ip == ip && p.at.elapsed() < CALL_WAIT).map(|p| {
             // ключ этого звонка или ключ уведомления сторожа (он мог успеть первым)
             let ok = p.nonce == nonce || watch_token_ok(&ip, &nonce);
             if ok {
