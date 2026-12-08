@@ -1,6 +1,33 @@
 use crate::state::{AppState, Settings};
 use std::fs;
 
+/// Записать файл целиком или не трогать вовсе: сначала во временный рядом,
+/// потом переименовать поверх. Обычная запись при сбое питания или падении
+/// оставляла обрезанный JSON — настройки и контакты молча сбрасывались.
+pub fn write_atomic(path: &std::path::Path, data: impl AsRef<[u8]>) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.{}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    {
+        use std::io::Write;
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(data.as_ref())?;
+        f.sync_all()?;
+    }
+    // антивирус или поиск Windows могут ненадолго держать старый файл
+    let mut last = None;
+    for _ in 0..5 {
+        match fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    let _ = fs::remove_file(&tmp);
+    Err(last.unwrap_or_else(|| std::io::Error::other("rename failed")))
+}
+
 /// Отдельный экземпляр для проверок (переменная `SAFEDROP_DATA_DIR`): своя
 /// папка данных, можно запустить рядом с обычным SafeDrop. Ярлык «Пуск»,
 /// меню Проводника и автозапуск основной установки он не трогает.
@@ -104,7 +131,7 @@ pub fn persist_settings(state: &AppState) {
     if let Some(g) = try_lock_briefly(&state.settings) {
         let _ = fs::create_dir_all(&state.app_dir);
         if let Ok(data) = serde_json::to_string_pretty(&*g) {
-            let _ = fs::write(state.settings_path(), data);
+            let _ = write_atomic(&state.settings_path(), data);
         }
         let _ = fs::create_dir_all(&g.loaddrop_dir);
     }
@@ -152,7 +179,7 @@ fn write_peers(path: &std::path::Path, seq: u64, list: &[crate::state::Peer]) {
     if hash == w.1 {
         return;
     }
-    if fs::write(path, data).is_ok() {
+    if write_atomic(path, data).is_ok() {
         w.1 = hash;
     }
 }
@@ -299,5 +326,19 @@ mod peers_write_tests {
         write_peers(&path, 9, &[]); // старый снимок пришёл поздно — пропустить
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "newer");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod atomic_tests {
+    #[test]
+    fn atomic_write_replaces_whole_file_and_leaves_no_temp() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        super::write_atomic(&p, "first").unwrap();
+        super::write_atomic(&p, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "second");
+        let names: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(names, vec!["settings.json".to_string()]);
     }
 }

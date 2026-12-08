@@ -2709,7 +2709,7 @@ async fn get_call_history(state: tauri::State<'_, AppState>) -> Result<Vec<CallR
 #[tauri::command]
 async fn clear_call_history(state: tauri::State<'_, AppState>) -> Result<(), String> {
     state.call_history.lock().await.clear();
-    std::fs::write(state.call_history_path(), "[]").map_err(|e| e.to_string())
+    settings::write_atomic(&state.call_history_path(), "[]").map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2725,7 +2725,7 @@ async fn add_call_record(state: tauri::State<'_, AppState>, mut record: CallReco
     let extra = history.len().saturating_sub(300);
     history.drain(..extra);
     let data = serde_json::to_vec_pretty(&*history).map_err(|e| e.to_string())?;
-    std::fs::write(state.call_history_path(), data).map_err(|e| e.to_string())
+    settings::write_atomic(&state.call_history_path(), data).map_err(|e| e.to_string())
 }
 
 /// Clear transfer history (sent files list).

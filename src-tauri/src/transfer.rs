@@ -1106,7 +1106,7 @@ pub(crate) async fn set_transfer_status(app: &AppHandle, id: &str, status: &str)
         // persist history
         let hist_path = state.history_path();
         let _ = std::fs::create_dir_all(&state.app_dir);
-        let _ = std::fs::write(&hist_path, serde_json::to_string_pretty(&*g).unwrap_or_default());
+        let _ = crate::settings::write_atomic(&hist_path, serde_json::to_string_pretty(&*g).unwrap_or_default());
     }
     let _ = app.emit("safedrop-transfers", snapshot(app).await);
 }
@@ -1126,7 +1126,7 @@ pub(crate) async fn set_transfer_error(app: &AppHandle, id: &str, msg: &str) {
         }
         let hist_path = state.history_path();
         let _ = std::fs::create_dir_all(&state.app_dir);
-        let _ = std::fs::write(&hist_path, serde_json::to_string_pretty(&*g).unwrap_or_default());
+        let _ = crate::settings::write_atomic(&hist_path, serde_json::to_string_pretty(&*g).unwrap_or_default());
     }
     let _ = app.emit("safedrop-transfers", snapshot(app).await);
 }

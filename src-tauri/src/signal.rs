@@ -238,7 +238,7 @@ async fn persist_group_sync(state: &AppState) {
     let sync = state.group_sync.lock().await.clone();
     let _ = std::fs::create_dir_all(&state.app_dir);
     if let Ok(data) = serde_json::to_string_pretty(&sync) {
-        let _ = std::fs::write(state.group_sync_path(), data);
+        let _ = crate::settings::write_atomic(&state.group_sync_path(), data);
     }
 }
 
@@ -1391,7 +1391,7 @@ pub async fn persist_groups(state: &AppState) {
     let g = state.groups.lock().await;
     let _ = std::fs::create_dir_all(&state.app_dir);
     if let Ok(data) = serde_json::to_string_pretty(&*g) {
-        let _ = std::fs::write(state.groups_path(), data);
+        let _ = crate::settings::write_atomic(&state.groups_path(), data);
     }
 }
 
