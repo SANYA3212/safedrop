@@ -322,6 +322,8 @@ fn restore_windows() -> &'static std::sync::Mutex<std::collections::HashMap<(Str
 const SYNC_IN_MAX: usize = 256;
 const SYNC_MEMBERS_MAX: usize = 256;
 const SYNC_STORED_MAX: usize = 8192;
+/// Из них — о группах, где нас нет (их присылает кто угодно).
+const SYNC_FOREIGN_MAX: usize = 512;
 
 /// Merge group deletions, departures and re-joins, then relay newly learned
 /// records to the other participants so offline peers converge as well.
@@ -354,8 +356,18 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
         };
         let unknown = |gid: &str, local: &GroupSyncState| !group_known(gid, &local_groups, local);
         let stored = |l: &GroupSyncState| l.deleted.len() + l.departures.len() + l.rejoins.len() + l.metas.len();
+        // записи о группах, где нас нет: их может прислать кто угодно, а хранятся
+        // они вечно — немного и без тяжёлого (пентест: один кадр — 1,5 МБ, предел
+        // был 8192 записи по 256 адресов, у названий — аватарки по 300 КБ)
+        let ours = |gid: &str| local_groups.iter().any(|g| g.id == gid);
+        let foreign = |l: &GroupSyncState| {
+            l.deleted.iter().filter(|x| !ours(&x.id)).count()
+                + l.departures.iter().filter(|x| !ours(&x.group_id)).count()
+                + l.rejoins.iter().filter(|x| !ours(&x.group_id)).count()
+                + l.metas.iter().filter(|x| !ours(&x.id)).count()
+        };
         // новые записи о чужих группах — только пока есть место
-        let room = |gid: &str, l: &GroupSyncState| trusted(gid, l) || stored(l) < SYNC_STORED_MAX;
+        let room = |gid: &str, l: &GroupSyncState| trusted(gid, l) || (stored(l) < SYNC_STORED_MAX && foreign(l) < SYNC_FOREIGN_MAX);
         let local_ips: std::collections::HashSet<String> = crate::discovery::my_ips().into_iter().collect();
         let remote = src_addrs.is_some();
         let cap = |v: &mut Vec<String>| {
@@ -370,6 +382,10 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             if !trusted(&deletion.id, &local) && !unknown(&deletion.id, &local) { continue; }
             if !local.deleted.iter().any(|x| x.id == deletion.id) && !room(&deletion.id, &local) { continue; }
             cap(&mut deletion.members);
+            if !trusted(&deletion.id, &local) {
+                // удаление незнакомой группы: помним только сам факт
+                deletion.members.clear();
+            }
             deletion.members.sort();
             deletion.members.dedup();
             if let Some(current) = local.deleted.iter_mut().find(|x| x.id == deletion.id) {
@@ -467,7 +483,7 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             // rename/avatar only from members (or for a group new to us)
             if !trusted(&meta.id, &local) && !unknown(&meta.id, &local) { continue; }
             if !local.metas.iter().any(|x| x.id == meta.id) && !room(&meta.id, &local) { continue; }
-            meta.avatar = trim_avatar(&meta.avatar);
+            meta.avatar = if trusted(&meta.id, &local) { trim_avatar(&meta.avatar) } else { String::new() };
             meta.name = meta.name.chars().take(40).collect();
             if let Some(current) = local.metas.iter_mut().find(|x| x.id == meta.id) {
                 if meta.updated_at >= current.updated_at {
