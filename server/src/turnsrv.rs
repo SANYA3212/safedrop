@@ -81,8 +81,9 @@ struct UserAuth {
 }
 
 impl turn::auth::AuthHandler for UserAuth {
+    // только классический MD5-ключ: его подпись проверяет наш фильтр
     fn password_algorithms(&self) -> Vec<u16> {
-        vec![2, 1]
+        vec![1]
     }
 
     fn auth_handle_algorithm(&self, username: &str, realm: &str, _src: SocketAddr, algorithm: u16) -> Result<Vec<u8>, turn::Error> {
@@ -105,19 +106,40 @@ const ALLOCS_PER_USER: usize = 12;
 /// Адрес без подписанных запросов столько времени — его выделение истекло.
 const ALLOC_IDLE: Duration = Duration::from_secs(600);
 
+/// С одного IP — не больше стольких адресов TURN на всех его пользователей
+/// (новый ключ = новый пользователь, но IP от этого не меняется).
+const ALLOCS_PER_IP: usize = 24;
+
 #[derive(Default)]
 struct Quota(HashMap<String, HashMap<SocketAddr, std::time::Instant>>);
 
 impl Quota {
     /// Подписанный запрос пользователя `who` с адреса `src`; `alloc` — Allocate.
+    /// Новый адрес учитывается только при Allocate, прошедшем оба предела.
     fn allow(&mut self, who: &str, src: SocketAddr, alloc: bool, now: std::time::Instant) -> bool {
-        let addrs = self.0.entry(who.to_string()).or_default();
-        addrs.retain(|_, t| now.duration_since(*t) < ALLOC_IDLE);
-        if alloc && !addrs.contains_key(&src) && addrs.len() >= ALLOCS_PER_USER {
-            return false;
+        if self.0.len() > 10_000 {
+            self.0.retain(|_, a| {
+                a.retain(|_, t| now.duration_since(*t) < ALLOC_IDLE);
+                !a.is_empty()
+            });
         }
-        addrs.insert(src, now);
-        true
+        let ip_key = format!("ip:{}", src.ip());
+        let mut ok = true;
+        for (key, cap) in [(who.to_string(), ALLOCS_PER_USER), (ip_key.clone(), ALLOCS_PER_IP)] {
+            let addrs = self.0.entry(key).or_default();
+            addrs.retain(|_, t| now.duration_since(*t) < ALLOC_IDLE);
+            if !addrs.contains_key(&src) && (!alloc || addrs.len() >= cap) {
+                ok = false;
+            }
+        }
+        if ok {
+            for key in [who.to_string(), ip_key] {
+                self.0.entry(key).or_default().insert(src, now);
+            }
+            return true;
+        }
+        // не Allocate с нового адреса — пропускаем (это не новое выделение), но не учитываем
+        !alloc
     }
 }
 
@@ -314,15 +336,25 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr, secret: Option<&str>) -> Verdict {
     let mut i = 20;
     let mut user: Option<&[u8]> = None;
     let mut signed = false;
+    // есть ли в запросе подпись или имя (любого вида): такой запрос библиотека
+    // может принять как вход — значит, и мы обязаны его проверить
+    let mut claims = false;
+    let mut mi_seen = false;
     while i + 4 <= end {
         let at = u16::from_be_bytes([pkt[i], pkt[i + 1]]);
         let len = u16::from_be_bytes([pkt[i + 2], pkt[i + 3]]) as usize;
         let v = &pkt[i + 4..(i + 4 + len).min(end)];
         match at {
-            0x0006 => user = Some(v),
+            // библиотека берёт первый атрибут каждого вида — и мы тоже
+            0x0006 => {
+                claims = true;
+                user.get_or_insert(v);
+            }
             // MESSAGE-INTEGRITY: проверяем сами — верная подпись снимает лимит,
             // поддельная (библиотека проверила бы её уже после nonce) — нет
-            0x0008 => {
+            0x0008 if !mi_seen => {
+                claims = true;
+                mi_seen = true;
                 signed = match (user, secret) {
                     (Some(u), Some(sec)) if v.len() == 20 => mi_ok(pkt, i, u, v, sec),
                     _ => false,
@@ -330,6 +362,8 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr, secret: Option<&str>) -> Verdict {
                 // дальше не останавливаемся: адрес пира за подписью библиотека
                 // тоже прочтёт — проверяем и его
             }
+            // MESSAGE-INTEGRITY-SHA256 и USERHASH: мы их не проверяем — и не пропускаем
+            0x001C | 0x001E => claims = true,
             // XOR-PEER-ADDRESS: разрешения и каналы — только к нашим же адресам;
             // иначе каждый новый IP — запись и таймер у библиотеки, без предела
             0x0012 if matches!(method, 0x008 | 0x009) => {
@@ -348,6 +382,10 @@ fn verdict(pkt: &[u8], public_ip: Ipv4Addr, secret: Option<&str>) -> Verdict {
     }
     match (signed, user.and_then(|u| std::str::from_utf8(u).ok()).and_then(user_fresh)) {
         (true, Some(who)) => Verdict::Signed { who: who.to_string(), alloc: method == 0x003 },
+        // с подписью, которую мы не подтвердили, нельзя: иначе обход квоты
+        // (только при известном секрете — в тестах разбора его нет)
+        _ if claims && secret.is_some() => Verdict::Drop,
+        // без подписи — первый запрос за nonce: под общий лимит
         _ => Verdict::Unauth,
     }
 }
@@ -398,8 +436,10 @@ impl Conn for GuardConn {
             match verdict(&buf[..n], self.public_ip, Some(&self.secret)) {
                 Verdict::Pass => return Ok((n, src)),
                 Verdict::Signed { who, alloc } => {
-                    let quota_ok = self.quota.lock().unwrap_or_else(|e| e.into_inner()).allow(&who, src, alloc, std::time::Instant::now());
-                    if quota_ok && self.lim.lock().unwrap_or_else(|e| e.into_inner()).allow_signed(src.ip()) {
+                    // сначала лимит частоты, потом квота (иначе поток запросов
+                    // обновлял бы учёт адресов)
+                    let rate_ok = self.lim.lock().unwrap_or_else(|e| e.into_inner()).allow_signed(src.ip());
+                    if rate_ok && self.quota.lock().unwrap_or_else(|e| e.into_inner()).allow(&who, src, alloc, std::time::Instant::now()) {
                         return Ok((n, src));
                     }
                 }
@@ -589,7 +629,12 @@ mod tests {
             m.raw
         };
         assert!(matches!(verdict(&signed(secret), pubip, Some(secret)), Verdict::Signed { ref who, alloc: true } if who == "0123abcd"));
-        assert_eq!(verdict(&signed("other"), pubip, Some(secret)), Verdict::Unauth);
+        // подпись чужим ключом теперь отбрасывается сразу (раньше — под лимит)
+        assert_eq!(verdict(&signed("other"), pubip, Some(secret)), Verdict::Drop);
+        // MESSAGE-INTEGRITY-SHA256, которую мы не проверяем, — тоже
+        assert_eq!(verdict(&stun(0x0003, &[(0x001C, vec![0u8; 32])]), pubip, Some(secret)), Verdict::Drop);
+        // без подписи — первый запрос за nonce: под лимит
+        assert_eq!(verdict(&stun(0x0003, &[]), pubip, Some(secret)), Verdict::Unauth);
         let mut l = Limiter::default();
         let ip: IpAddr = "198.51.100.1".parse().unwrap();
         let ok = (0..100).filter(|_| l.allow(ip)).count();
@@ -618,6 +663,16 @@ mod tests {
         assert!(!q.allow("u1", "10.0.0.1:7000".parse().unwrap(), true, now));
         assert!(q.allow("u1", "10.0.0.1:6000".parse().unwrap(), true, now));
         assert!(q.allow("u2", "10.0.0.1:7000".parse().unwrap(), true, now), "у другого своя квота");
+        // но на один IP — не больше ALLOCS_PER_IP на всех его «пользователей»
+        let mut q2 = Quota::default();
+        let mut ok = 0;
+        for i in 0..40u16 {
+            ok += q2.allow(&format!("k{i}"), SocketAddr::from(([10, 9, 9, 9], 8000 + i)), true, now) as usize;
+        }
+        assert_eq!(ok, ALLOCS_PER_IP);
+        // не Allocate с незнакомого адреса — пропускается, но не учитывается
+        assert!(q2.allow("k99", "10.9.9.9:9999".parse().unwrap(), false, now));
+        assert!(!q2.allow("k99", "10.9.9.9:9999".parse().unwrap(), true, now));
         // освободилось по времени
         assert!(q.allow("u1", "10.0.0.1:7000".parse().unwrap(), true, now + ALLOC_IDLE + Duration::from_secs(1)));
     }
