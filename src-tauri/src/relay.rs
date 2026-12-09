@@ -313,10 +313,24 @@ pub fn note_out_frame(addr: &str, kind: &str, value: &serde_json::Value) {
     }
 }
 
-/// На звонок ответили: больше никому его не досылать.
+/// На звонок ответили (или отказались): больше никому его не досылать, а
+/// сторожу вызываемого — перестать звонить (`decline` от звонящего —
+/// «звонок больше не звонит», без «пропущенного»).
 pub fn note_answered(addr: &str) {
-    if let Some(id) = id_of(addr) {
-        lock().out_calls.remove(id);
+    let Some(id) = id_of(addr) else { return };
+    let had = lock().out_calls.remove(id).is_some();
+    if had {
+        let _ = ctl_send(&ToServer::Ring { to: id.to_string(), state: proto::RING_DECLINE.into() });
+    }
+}
+
+/// Звонок ответили или отклонили на этом устройстве: своему сторожу (телефон
+/// со смахнутым SafeDrop) — перестать звонить. `ring` самому себе: сервер
+/// шлёт его остальным своим подключениям, сторож узнаёт свой же ключ.
+pub fn ring_off_own() {
+    let me = crate::tls::my_fp();
+    if proto::valid_id(&me) && lock().multi {
+        let _ = ctl_send(&ToServer::Ring { to: me, state: proto::RING_DECLINE.into() });
     }
 }
 
@@ -1013,9 +1027,16 @@ async fn session(
                         }
                     }
                     ToClient::Ring { from, state, .. } => {
-                        if state == proto::RING_DECLINE && proto::valid_id(&from) {
-                            let a = app.clone();
-                            tokio::spawn(async move { ring_declined(&a, &from).await });
+                        if state == proto::RING_DECLINE && proto::valid_id(&from) && from != crate::tls::my_fp() {
+                            let calling = lock().out_calls.contains_key(&from);
+                            if calling {
+                                let a = app.clone();
+                                tokio::spawn(async move { ring_declined(&a, &from).await });
+                            } else {
+                                // звонящий: на звонок ответили (на другом моём устройстве) — здесь не звонить
+                                #[cfg(target_os = "android")]
+                                crate::mobile::call_gone(&addr_of(&from), false);
+                            }
                         }
                     }
                     ToClient::PairFail { slot, msg } => {

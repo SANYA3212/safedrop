@@ -340,3 +340,13 @@ html.mobile #call-screen .cs-top { padding-top: var(--m-top); height: calc(44px 
 html.mobile #call-screen .cs-controls { bottom: calc(22px + var(--m-bot)); }
 html.mobile #m-scan .m-scan-hint { bottom: calc(40px + var(--m-bot)); }
 html.mobile #m-scan .m-scan-close { top: calc(14px + var(--m-top)); }
+
+/* ---------- поверх экрана блокировки — только звонок ---------- */
+html.mobile #m-lockbar { display: none; }
+html.mobile.m-locked body > :not(#bg):not(#call-screen):not(#call-modal):not(#m-lockbar):not(#toast):not(audio):not(script) { display: none !important; }
+html.mobile.m-locked #m-lockbar {
+  display: flex; position: fixed; left: 12px; right: 12px; bottom: calc(16px + var(--m-bot)); z-index: 9998;
+  align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 14px;
+  background: rgba(20, 24, 40, .92); border: 1px solid var(--line); color: var(--text); font-size: 14px;
+}
+html.mobile.m-locked #call-screen .cs-controls { bottom: calc(86px + var(--m-bot)); }

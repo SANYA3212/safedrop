@@ -650,6 +650,8 @@ function renderContacts() {
   }
 }
 function sel() { return peers.find((p) => p.ip === selectedIp) || null; }
+// телефонный интерфейс (mobile.css / mobile.js): чат открывает только сам человек
+function isPhoneUi() { return document.documentElement.classList.contains("mobile"); }
 async function selectPeer(ip) {
   if (curKey() !== ip) resetChatWindow();
   selectedIp = ip; selGroup = null; unread[ip] = 0;
@@ -848,6 +850,8 @@ export const mobileApi = {
   closeChat,
   // звонок, который сейчас звонит (ждёт «Принять» / «Отклонить»)
   pendingIp: () => pendingOffer?.ip || "",
+  // звонок звонит, набирается или идёт
+  callActive: () => !!(currentCall || groupCall || callSetupPeer || pendingOffer),
   ringIfPending: () => { if (pendingOffer && !incomingRingAudio && !incomingRingTimer) incomingRingtoneStart(); },
   openKey: () => curKey() || "",
   isGroupOpen: () => !!selGroup,
@@ -6557,7 +6561,9 @@ try {
     peers = Array.isArray(e.payload) ? e.payload : await invoke("get_peers").catch(() => peers);
     checkLinuxPeerVersions();
     migratePinned();
-    if (!sel() && !selGroup && peers.length) {
+    // ПК: без выбранного чата показать первый. Телефон — нет: там список чатов
+    // отдельным экраном, и автовыбор сам открывал случайный чат
+    if (!isPhoneUi() && !sel() && !selGroup && peers.length) {
       const ip = peers[0].ip; selectedIp = ip;
       try { chats[ip] = await invoke("get_chat", { peerIp: ip }); chats[ip].forEach((m) => seenIds.add(m.id)); } catch {}
     }
@@ -8380,7 +8386,7 @@ if (isDemo) {
 }
 try {
   await loadAll();
-  if (!selectedIp && peers.length) { selectedIp = peers[0].ip; try { chats[selectedIp] = await invoke("get_chat", { peerIp: selectedIp }); chats[selectedIp].forEach((m) => seenIds.add(m.id)); } catch {} }
+  if (!isPhoneUi() && !selectedIp && peers.length) { selectedIp = peers[0].ip; try { chats[selectedIp] = await invoke("get_chat", { peerIp: selectedIp }); chats[selectedIp].forEach((m) => seenIds.add(m.id)); } catch {} }
   renderAll(); renderChat(); refreshTransfers(); refreshMyVer();
   if (!isDemo && !peers.length) toast("Контактов нет — идёт автоскан сети Radmin…");
   if (!isDemo) {

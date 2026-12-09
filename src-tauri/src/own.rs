@@ -602,6 +602,8 @@ async fn send_hello(app: &AppHandle, dev: &str) {
 
 /// Ответил или отклонил звонок здесь: остальным своим устройствам перестать звонить.
 pub fn call_elsewhere(peer: &str, what: &str) {
+    // сторож телефона (SafeDrop на нём закрыт) своим устройством не считается
+    crate::relay::ring_off_own();
     let siblings = crate::relay::siblings();
     if siblings.is_empty() {
         return;

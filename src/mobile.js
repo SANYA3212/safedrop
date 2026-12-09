@@ -276,6 +276,42 @@ async function registerBackgroundCalls(st) {
   try { const ip = await invoke("m_replay_call"); if (ip) answerWhenReady(ip); } catch {}
   ring();
 }
+// ---------- экран блокировки ----------
+// Звонок может открыть SafeDrop поверх экрана блокировки — тогда виден только
+// звонок (как у Telegram). Переписка — только после разблокировки, а когда
+// звонка нет, окно уходит под блокировку.
+function registerLockGuard() {
+  const S = window.SdInsets;
+  if (!S?.locked) return;
+  const bar = el("div", { id: "m-lockbar" },
+    el("span", { text: "Телефон заблокирован" }),
+    el("button", { text: "Разблокировать", onclick: () => { try { S.unlock(); } catch {} } }),
+  );
+  document.body.append(bar);
+  // звонок доходит до страницы не сразу (SafeDrop запускается, звонящий
+  // досылает приглашение) — не прятать окно, пока он может прийти
+  const started = Date.now();
+  let lastCall = 0;
+  const tick = () => {
+    let locked = false;
+    try { locked = !!S.locked(); } catch {}
+    const call = !!app?.callActive?.();
+    if (call) lastCall = Date.now();
+    root.classList.toggle("m-locked", locked);
+    if (!locked) return;
+    if (!call) {
+      if (Date.now() - started > 12000 && Date.now() - lastCall > 4000) { try { S.callOver(); } catch {} }
+      return;
+    }
+    // идущий звонок свёрнут в полоску — показать экран звонка
+    const cs = $("#call-screen"), cm = $("#call-modal");
+    if (cs?.classList.contains("hidden") && cm?.classList.contains("hidden")) $("#vb-open")?.click();
+  };
+  setInterval(tick, 700);
+  document.addEventListener("visibilitychange", tick);
+  tick();
+}
+
 function batteryCard() {
   const state = el("div", { class: "muted", text: "" });
   const btn = el("button", { text: "Разрешить работу в фоне", onclick: async () => {
@@ -1017,6 +1053,7 @@ async function start() {
   refreshPreviews();
   if (loggedIn(st)) askNotifications();
   registerBackgroundCalls(st);
+  registerLockGuard();
   for (const ev of ["safedrop-chat", "safedrop-chat-changed", "safedrop-chat-ack", "safedrop-peers"]) {
     listen(ev, () => refreshPreviews()).catch(() => {});
   }

@@ -190,6 +190,8 @@ class RingWatcher(private val ctx: Context) {
   @Volatile private var lastPing = 0L
   private var thread: Thread? = null
   @Volatile private var ringingFrom = ""
+  /** ID своего аккаунта (отпечаток своего ключа): «ring» от него — со своего ПК. */
+  @Volatile private var myId = ""
   private var ringingName = ""
 
   fun start() {
@@ -266,7 +268,9 @@ class RingWatcher(private val ctx: Context) {
       return
     }
     val (host, port) = splitAddr(conf.optString("addr")) ?: run { Thread.sleep(60_000); return }
-    val tls = sslContext(certFile.readBytes(), keyFile.readBytes(), conf.optString("fp"))
+    val certDer = certFile.readBytes()
+    myId = MessageDigest.getInstance("SHA-256").digest(certDer).joinToString("") { "%02x".format(it) }
+    val tls = sslContext(certDer, keyFile.readBytes(), conf.optString("fp"))
     val raw = Socket()
     raw.connect(InetSocketAddress(host, port), 10_000)
     raw.soTimeout = READ_TIMEOUT_MS
@@ -346,6 +350,17 @@ class RingWatcher(private val ctx: Context) {
 
   private fun onRing(from: String, name: String, state: String) {
     if (from.length != 64 || !from.all { it in '0'..'9' || it in 'a'..'f' }) return
+    // свой ПК (тот же аккаунт) ответил или отклонил звонок — здесь замолчать
+    if (from == myId && myId.isNotEmpty()) {
+      if (state == "decline" && ringingFrom.isNotEmpty()) {
+        pendingRing?.let { ringHandler.removeCallbacks(it) }
+        pendingRing = null
+        ringingFrom = ""
+        forgetToken(ctx)
+        CallNotifier.cancel(ctx)
+      }
+      return
+    }
     val ip = "sd-$from"
     // звонок на весь экран — только от своего контакта: «ring» может прислать
     // любой пользователь сервера, а имя в нём задаёт сервер
@@ -374,7 +389,8 @@ class RingWatcher(private val ctx: Context) {
         forgetToken(ctx)
         CallNotifier.missed(ctx, "Пропущенный звонок", ringingName)
       }
-      // звонок отклонили на другом своём устройстве — перестать звонить
+      // звонящий: на звонок ответили (на другом моём устройстве) или он
+      // закончился — перестать звонить, без «пропущенного»
       "decline" -> if (ringingFrom == from) {
         pendingRing?.let { ringHandler.removeCallbacks(it) }
         pendingRing = null

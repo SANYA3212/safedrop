@@ -19,6 +19,8 @@ class MainActivity : TauriActivity() {
   companion object {
     /** Окно SafeDrop сейчас на экране (тогда звонит сама страница). */
     @JvmStatic @Volatile var onScreen = false
+    /** Текущее окно (для страницы: блокировка экрана, конец звонка). */
+    @JvmStatic var top: java.lang.ref.WeakReference<MainActivity>? = null
     /** Сколько окон живо; было ли окно в этом процессе (см. onCreate). */
     private var alive = 0
     private var hadWindow = false
@@ -40,6 +42,29 @@ class MainActivity : TauriActivity() {
     /** Окно на экране: тогда звонок звонит страница, иначе — уведомление. */
     @JavascriptInterface
     fun shown(): Boolean = onScreen
+
+    /** Телефон заблокирован (а окно показано поверх блокировки — ради звонка). */
+    @JavascriptInterface
+    fun locked(): Boolean {
+      val a = top?.get() ?: return false
+      return a.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: false
+    }
+
+    /** Звонка больше нет: окно — снова под блокировку (переписку без разблокировки не видно). */
+    @JavascriptInterface
+    fun callOver() {
+      val a = top?.get() ?: return
+      a.runOnUiThread { a.hideOverLock() }
+    }
+
+    /** «Разблокировать»: Android спросит отпечаток / код. */
+    @JavascriptInterface
+    fun unlock() {
+      val a = top?.get() ?: return
+      a.runOnUiThread {
+        if (Build.VERSION.SDK_INT >= 26) a.getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(a, null)
+      }
+    }
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,7 +101,16 @@ class MainActivity : TauriActivity() {
     }
     alive++
     hadWindow = true
+    top = java.lang.ref.WeakReference(this)
     handleCallIntent(intent)
+  }
+
+  /** Окно больше не поверх блокировки: заблокированный телефон снова закрывает SafeDrop. */
+  fun hideOverLock() {
+    if (Build.VERSION.SDK_INT >= 27) {
+      setShowWhenLocked(false)
+      setTurnScreenOn(false)
+    }
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -116,6 +150,7 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     onScreen = true
+    top = java.lang.ref.WeakReference(this)
   }
 
   override fun onPause() {
@@ -126,7 +161,7 @@ class MainActivity : TauriActivity() {
   override fun onStop() {
     super.onStop()
     // поверх блокировки — только пока идёт звонок с экрана блокировки
-    if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(false)
+    hideOverLock()
   }
 
   override fun onDestroy() {
