@@ -151,7 +151,9 @@ pub fn addr_of(id: &str) -> String {
     format!("{PREFIX}{id}")
 }
 
-/// Включён ли режим «через сервер» (прямые соединения при этом не используются).
+/// Сервер указан и сейчас на связи: тогда всё идёт через него, а прямые
+/// соединения — запасной путь. Нет связи с сервером — работаем напрямую
+/// (Radmin / LAN), как в P2P. Пользователь режим не выбирает.
 pub fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
 }
@@ -416,7 +418,7 @@ pub(crate) fn conf() -> ServerConf {
 
 /// Записать настройки сервера целиком (новое устройство вошло по коду).
 pub(crate) fn set_conf(app: &AppHandle, conf: ServerConf) {
-    ACTIVE.store(conf.mode == MODE_SERVER, Ordering::Relaxed);
+    ACTIVE.store(false, Ordering::Relaxed); // станет true, когда сервер ответит
     {
         let mut g = lock();
         g.conf = conf;
@@ -489,7 +491,7 @@ pub fn init(app_dir: &Path) {
         .ok()
         .and_then(|s| serde_json::from_str::<ServerConf>(&s).ok())
         .unwrap_or_default();
-    ACTIVE.store(conf.mode == MODE_SERVER, Ordering::Relaxed);
+    ACTIVE.store(false, Ordering::Relaxed);
     let fresh_dev = conf.dev.is_empty() || !proto::valid_dev(&conf.dev);
     if fresh_dev {
         conf.dev = new_dev();
@@ -576,7 +578,7 @@ pub fn configure(app: &AppHandle, mode: &str, addr: &str, pass: &str) -> Result<
         }
         save(&g);
     }
-    ACTIVE.store(mode == MODE_SERVER, Ordering::Relaxed);
+    ACTIVE.store(false, Ordering::Relaxed); // до ответа сервера — напрямую
     kick().notify_waiters();
     emit_status(app);
     Ok(status())
@@ -616,7 +618,8 @@ pub fn reset() {
 /// Как WebRTC соединяться в текущем режиме (для `rtcConfig` в app.js).
 pub fn ice() -> serde_json::Value {
     let g = lock();
-    if g.conf.mode != MODE_SERVER {
+    // сервер не на связи — звоним напрямую, как в P2P
+    if g.conf.mode != MODE_SERVER || g.state != "online" {
         return serde_json::json!({ "mode": MODE_P2P });
     }
     match (&g.turn, g.state.as_str()) {
@@ -770,6 +773,7 @@ fn set_state(app: &AppHandle, state: &str, error: &str) {
         let mut g = lock();
         g.state = state.into();
         g.error = error.into();
+        ACTIVE.store(g.conf.mode == MODE_SERVER && state == "online", Ordering::Relaxed);
     }
     emit_status(app);
 }

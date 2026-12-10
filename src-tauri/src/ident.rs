@@ -117,11 +117,11 @@ pub fn direct_reply_ok(addr: &str) -> bool {
 }
 
 /// Куда подключаться, чтобы достучаться до контакта с адресом `addr`: его
-/// адреса в порядке предпочтения. В режиме «через сервер» — адреса через
-/// сервер, а за ними прямые, которые сейчас живы (собеседник с прямыми
-/// соединениями сам к нам подключается — ему и отвечаем напрямую, иначе
-/// подтверждения и ответы до него не доходят). Иначе — только прямые.
-/// Сначала недавно ответившие (по пингу), потом сам `addr`, потом остальные.
+/// адреса в порядке предпочтения. Сервер на связи — сначала адреса через
+/// сервер, за ними прямые (запасной путь: контакт без сервера, сервер его не
+/// видит). Кадр от контакта только что пришёл напрямую — отвечаем тем же путём.
+/// Сервера нет — только прямые. Внутри: сначала недавно ответившие (по пингу),
+/// потом сам `addr`, потом остальные.
 pub fn route(addr: &str) -> Vec<String> {
     let relay_mode = crate::relay::active();
     let (all, alive) = {
@@ -208,6 +208,15 @@ fn order(addr: &str, all: &[String], relay_mode: bool, alive: impl Fn(&str) -> O
             if !out.contains(a) {
                 out.push(a.clone());
             }
+        }
+        // остальные прямые адреса: сначала живые (по пингу), потом сам addr, потом прочие
+        let mut rest: Vec<(u64, &String)> = all.iter()
+            .filter(|a| !crate::relay::is_relay(a) && !out.contains(a))
+            .map(|a| (alive(a).unwrap_or(u64::MAX), a))
+            .collect();
+        rest.sort_by_key(|(p, a)| (*p, *a != addr));
+        for (_, a) in rest {
+            out.push(a.clone());
         }
     }
     if out.is_empty() {
@@ -625,16 +634,17 @@ mod tests {
         let came = |a: &str| (a == "26.0.0.1").then_some(30);
         let none = |_: &str| None;
         assert_eq!(order("10.0.0.1", &all, false, alive, came), vec!["26.0.0.1", "10.0.0.1"]);
-        // режим «через сервер»: сначала сервер, потом прямой адрес, с которого контакт пришёл сам
-        assert_eq!(order("10.0.0.1", &all, true, alive, came), vec![relay.clone(), "26.0.0.1".to_string()]);
-        // просто ответивший на скан прямой адрес в режиме сервера не годится
-        assert_eq!(order("10.0.0.1", &all, true, alive, none), vec![relay.clone()]);
+        // сервер на связи: сначала сервер, потом прямые — живой, затем сам addr
+        assert_eq!(order("10.0.0.1", &all, true, alive, came), vec![relay.clone(), "26.0.0.1".to_string(), "10.0.0.1".to_string()]);
+        assert_eq!(order("10.0.0.1", &all, true, alive, none), vec![relay.clone(), "26.0.0.1".to_string(), "10.0.0.1".to_string()]);
+        // сервер на связи, но прямой адрес никогда не отвечал — всё равно запасной путь
+        assert_eq!(order("10.0.0.1", &all, true, |_| None, none), vec![relay.clone(), "10.0.0.1".to_string(), "26.0.0.1".to_string()]);
         assert_eq!(order("10.0.0.9", &["10.0.0.9".to_string()], true, |_| None, none), vec!["10.0.0.9"]);
         // контакт без адреса на сервере, но он сам пришёл напрямую — отвечаем напрямую
         let direct_only = vec!["26.0.0.1".to_string()];
         assert_eq!(order("26.0.0.1", &direct_only, true, |_| None, came), vec!["26.0.0.1"]);
         // кадр пришёл напрямую только что — отвечаем тем же путём, сервер запасным
         let just = |a: &str| (a == "26.0.0.1").then_some(2);
-        assert_eq!(order("10.0.0.1", &all, true, alive, just), vec!["26.0.0.1".to_string(), relay.clone()]);
+        assert_eq!(order("10.0.0.1", &all, true, alive, just), vec!["26.0.0.1".to_string(), relay.clone(), "10.0.0.1".to_string()]);
     }
 }

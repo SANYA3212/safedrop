@@ -357,12 +357,9 @@ async fn refresh_live_mode(app: &tauri::AppHandle, state: &tauri::State<'_, AppS
 }
 
 async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, AppState>, full: bool) -> Vec<Peer> {
-    // режим «через сервер»: кто в сети — знает сервер, сеть не сканируем,
-    // а контакты LAN/Radmin в этом режиме недоступны
-    if relay::active() {
+    // Телефон — только через сервер: кто в сети, знает сервер.
+    if cfg!(target_os = "android") && relay::active() {
         {
-            // в сети только те, у кого есть адрес через сервер (его отметит
-            // apply_presence); у склеенного контакта он может быть не первичным
             let mut g = state.peers.lock().await;
             for p in g.values_mut().filter(|p| !ident::addrs_of(p).iter().any(|a| relay::is_relay(a))) {
                 p.online = false;
@@ -370,21 +367,12 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
             }
         }
         relay::apply_presence(app).await;
-        {
-            // собеседник с прямыми соединениями сам подключается к нам — он в сети
-            let mut g = state.peers.lock().await;
-            for p in g.values_mut().filter(|p| !p.online) {
-                // на 10 с дольше, чем dead_online: сначала уйдёт peer-lost (звонок закончится), потом погаснет
-                if ident::addrs_of(p).iter().any(|a| !relay::is_relay(a) && ident::direct_reply_ok(a)
-                    && ident::inbound_within(a, ident::DIRECT_GRACE + std::time::Duration::from_secs(10))) {
-                    p.online = true;
-                }
-            }
-        }
         let peers: Vec<Peer> = state.peers.lock().await.values().cloned().collect();
         let _ = app.emit("safedrop-peers", peers.clone());
         return peers;
     }
+    // На компьютере сеть проверяется всегда: прямой путь — запасной, если
+    // сервер на связи, и основной, если сервера нет. Сервер затем отмечает своих.
     // adapters for the scan: user filter (settings.scan_adapters, empty = all),
     // signature stored so loop-level code can notice network changes too
     let ads_all = discovery::my_adapters();
@@ -459,6 +447,19 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
                     ips: vec![ip.clone()],
                     version: String::new(),
                 });
+            }
+        }
+    }
+    // сервер на связи: кто подключён к нему — тоже в сети
+    relay::apply_presence(app).await;
+    {
+        // контакт сам подключается к нам напрямую — он в сети (на 10 с дольше,
+        // чем dead_online: сначала уйдёт peer-lost и звонок закончится)
+        let mut g = state.peers.lock().await;
+        for p in g.values_mut().filter(|p| !p.online) {
+            if ident::addrs_of(p).iter().any(|a| !relay::is_relay(a)
+                && ident::inbound_within(a, ident::DIRECT_GRACE + std::time::Duration::from_secs(10))) {
+                p.online = true;
             }
         }
     }

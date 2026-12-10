@@ -219,7 +219,7 @@ html.mobile :is(#btn-add, #btn-scan, #btn-details, #me-update, #btn-screen, #sec
   #btn-open-loaddrop2, #btn-move-loaddrop2, #win11-menu-row, #btn-ctx-refresh, #upd-gh-status, #updates-pane,
   #linux-update-info, #update-modal, #watch-modal, #vb-watch, #vb-wt-play, #vb-browser, #vb-web,
   #cs-browser, #cs-web, #cs-yt, #cs-wt-play) { display: none !important; }
-html.mobile #sec-server .card:has(#srv-mode-p2p),
+html.mobile #srv-how-card,
 html.mobile #sec-call .card:has(#set-ptt),
 html.mobile label:has(> #set-autostart),
 html.mobile label:has(> #set-tray),

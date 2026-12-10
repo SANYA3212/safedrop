@@ -95,7 +95,7 @@ function showAddr(ip) { const s = String(ip ?? ""); return s.startsWith("sd-") ?
 function peerAddrs(p) { return [...new Set([p?.ip, ...(p?.ips || [])].filter(Boolean))]; }
 function liveAddr(p) {
   let viaSrv = false;
-  try { viaSrv = srv.mode === "server"; } catch {} // srv объявлен ниже по модулю
+  try { viaSrv = srv.mode === "server" && srv.state === "online"; } catch {} // srv объявлен ниже по модулю
   return peerAddrs(p).find((a) => a.startsWith("sd-") === viaSrv) || p.ip;
 }
 // закреплённые сообщения бывших отдельных контактов-адресов — в чат контакта
@@ -3259,7 +3259,7 @@ async function flushInIce() {
 }
 function ensurePC(peerIp) {
   if (pc) return pc;
-  pc = new RTCPeerConnection(rtcConfig());
+  pc = new RTCPeerConnection(rtcConfig(peerIp));
   pc.onicecandidate = (e) => {
     if (!e.candidate) return;
     if (currentCall === peerIp) sendIce(peerIp, e.candidate);
@@ -3372,13 +3372,23 @@ function linuxVoiceOffer(desc) {
     return { type: desc.type, sdp: lines.filter((l, i) => i < first || l !== msid[0]).join("\r\n") };
   } catch { return desc; }
 }
-function rtcConfig() {
-  // через сервер: только TURN этого сервера (relay), прямых путей не ищем
+// Друг доступен через сервер: у него есть адрес sd- и он сейчас подключён к серверу.
+function peerOnServer(ip) {
+  const p = peers.find((x) => x.ip === ip || x.ips?.includes(ip));
+  const ids = new Set((srv.peers || []).map((x) => "sd-" + x.id));
+  return peerAddrs(p || { ip }).some((a) => ids.has(a));
+}
+function rtcConfig(peerIp) {
+  const stun = settings?.stun_enabled ? [{ urls: "stun:stun.l.google.com:19302" }] : [];
+  // сервер на связи: звоним через его TURN (relay). Друг без сервера (Radmin/LAN)
+  // TURN не увидит — с ним ищем и прямые пути, TURN остаётся запасным.
   if (srvIce.mode === "server") {
-    if (srvIce.urls) return { iceServers: [{ urls: srvIce.urls, username: srvIce.username, credential: srvIce.credential }], iceTransportPolicy: "relay", bundlePolicy: "max-bundle" };
+    const turn = srvIce.urls ? [{ urls: srvIce.urls, username: srvIce.username, credential: srvIce.credential }] : [];
+    if (peerIp && !peerOnServer(peerIp)) return { iceServers: [...turn, ...stun], bundlePolicy: "max-bundle" };
+    if (turn.length) return { iceServers: turn, iceTransportPolicy: "relay", bundlePolicy: "max-bundle" };
     return { iceServers: [], bundlePolicy: "max-bundle" };
   }
-  return { iceServers: settings?.stun_enabled ? [{ urls: "stun:stun.l.google.com:19302" }] : [], bundlePolicy: "max-bundle" };
+  return { iceServers: stun, bundlePolicy: "max-bundle" };
 }
 
 // ---------- режим «через сервер» (вкладка «Сервер») ----------
@@ -3400,8 +3410,7 @@ function renderServer(st) {
   const prevMode = srv.mode;
   if (st) srv = st;
   const server = srv.mode === "server";
-  $("#srv-mode-p2p").checked = !server;
-  $("#srv-mode-server").checked = server;
+  const online = server && srv.state === "online";
   if (document.activeElement !== $("#srv-addr")) $("#srv-addr").value = srv.addr || "";
   if (document.activeElement !== $("#srv-pass")) $("#srv-pass").value = srv.pass || "";
   const labels = { off: "нет связи", connecting: "подключение…", online: "подключён", error: "ошибка" };
@@ -3409,10 +3418,12 @@ function renderServer(st) {
   badge.textContent = server ? (labels[srv.state] || srv.state || "") : "";
   badge.className = "srv-badge" + (!server ? "" : srv.state === "online" ? " on" : srv.state === "connecting" ? " wait" : " err");
   const brand = $("#brand-mode");
-  brand.textContent = server ? "Сервер" : "P2P";
-  brand.classList.toggle("srv", server);
+  brand.textContent = online ? "Сервер" : "Напрямую";
+  brand.classList.toggle("srv", online);
+  brand.title = online ? "Связь через сервер SafeDrop; с друзьями без сервера — напрямую"
+    : server ? "Сервер сейчас недоступен — пока работаем напрямую (LAN, Radmin)" : "Сервер не подключён — работаем напрямую (LAN, Radmin)";
   let text = "", cls = "";
-  if (!server) text = "Сервер не используется: SafeDrop работает напрямую (LAN, Radmin).";
+  if (!server) text = "Сервер не подключён: SafeDrop работает напрямую (LAN, Radmin).";
   else if (srv.state === "online") {
     cls = "on";
     text = `Подключён к ${esc(srv.addr)}${srv.server_ver ? ` · сервер ${esc(srv.server_ver)}` : ""}${srv.rtt_ms != null ? ` · ${srv.rtt_ms} мс` : ""}`
@@ -3423,7 +3434,7 @@ function renderServer(st) {
     // отказ сервера (пароль) и смена его ключа сами не пройдут — нужен пользователь
     const waits = !!srv.pending_fp || /^Сервер отказал/.test(srv.error || "");
     const next = srv.pending_fp ? "сверь ключ с владельцем сервера и нажми «Доверять новому ключу»" : waits ? "исправь и нажми «Подключиться»" : "повтор автоматически";
-    text = `${esc(srv.error || "Нет связи с сервером")} — ${next}`;
+    text = `${esc(srv.error || "Нет связи с сервером")} — ${next}. Пока работаем напрямую (LAN, Radmin).`;
   }
   const se = $("#srv-state");
   se.innerHTML = text;
@@ -3535,11 +3546,9 @@ async function srvApply(mode) {
   if (mode === "server" && !addr) { toast("Впиши адрес сервера", true); $("#srv-addr").focus(); renderServer(); return; }
   try {
     renderServer(await invoke("server_configure", { mode, addr, pass }));
-    toast(mode === "server" ? "Режим: через сервер" : "Режим: напрямую (P2P)");
+    toast(mode === "server" ? "Подключаемся к серверу — дальше всё пойдёт через него" : "Сервер отключён — работаем напрямую (LAN, Radmin)");
   } catch (e) { toast("" + e, true); renderServer(); }
 }
-$("#srv-mode-p2p").onchange = () => srvApply("p2p");
-$("#srv-mode-server").onchange = () => srvApply("server");
 $("#srv-connect").onclick = () => srvApply("server");
 $("#srv-disconnect").onclick = () => srvApply("p2p");
 $("#srv-addr").onkeydown = (e) => { if (e.key === "Enter") srvApply("server"); };
@@ -4223,7 +4232,7 @@ function queueMeshOffer(ip, sdp, group) {
 }
 function ensureGPC(peerIp) {
   if (gpc[peerIp]?.pc) return gpc[peerIp].pc;
-  const c = new RTCPeerConnection(rtcConfig());
+  const c = new RTCPeerConnection(rtcConfig(peerIp));
   gpc[peerIp] = { pc: c };
   c.onicecandidate = (e) => {
     if (!e.candidate) return;
@@ -4751,7 +4760,7 @@ async function startShareStream(stream, label, withAudio, kind = "screen", audio
   stream.getVideoTracks()[0]?.addEventListener("ended", () => stopShare(shareId));
   for (const ip of targets) {
     try {
-      const c = new RTCPeerConnection(rtcConfig());
+      const c = new RTCPeerConnection(rtcConfig(ip));
       myShares[shareId].pcs[ip] = c;
       myShares[shareId].pcsAt[ip] = Date.now();
       const senders = [];
@@ -4829,7 +4838,7 @@ $("#btn-share-dbg").onclick = () => {
 };
 async function acceptScreenView({ ip, sdp, share_id, label, call_id }) {
   if (views[share_id]) return;
-  const c = new RTCPeerConnection(rtcConfig());
+  const c = new RTCPeerConnection(rtcConfig(ip));
   const stream = new MediaStream();
   views[share_id] = { pc: c, ip, label: label || `Экран • ${ip}`, callId: call_id || "", stream, volume: 100, muted: false, inbuf: takeEarlyIce("s:" + share_id), createdAt: Date.now(), firstTrackAt: 0 };
   c.ontrack = (e) => {
