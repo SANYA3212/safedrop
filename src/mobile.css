@@ -207,7 +207,7 @@ html.mobile #m-note {
 html.mobile #m-note.hidden { display: none; }
 
 /* ---------- экран звонка ---------- */
-html.mobile #call-screen .cs-top-mid, html.mobile #call-screen .cs-search { display: none; }
+html.mobile #call-screen .cs-search { display: none; }
 html.mobile #call-screen .cs-controls { bottom: 22px; flex-wrap: wrap; justify-content: center; width: calc(100% - 24px); gap: 10px; }
 html.mobile #call-screen .cs-btn { height: 54px; min-width: 54px; border-radius: 50%; }
 html.mobile #call-screen .cs-btn.hang { min-width: 64px; border-radius: 32px; }

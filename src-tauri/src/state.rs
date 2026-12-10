@@ -243,6 +243,8 @@ pub struct Settings {
     pub call_leave_sound: String, // optional custom sound when a participant leaves
     #[serde(default = "def_call_leave_melody")]
     pub call_leave_melody: String,
+    #[serde(default = "def_call_end_melody")]
+    pub call_end_melody: String, // звук, когда кладёшь трубку: soft | chime | drop | busy | off
     #[serde(default)]
     pub ctx_menu: bool, // Windows Explorer context menu enabled
     #[serde(default)]
@@ -314,6 +316,7 @@ fn def_noise_strength() -> u8 { 100 }
 fn def_noise_smooth() -> u8 { 50 }
 fn def_call_join_melody() -> String { "classic".into() }
 fn def_call_leave_melody() -> String { "default".into() }
+fn def_call_end_melody() -> String { "soft".into() }
 fn def_quality() -> String { "medium".into() }
 fn def_udp_port() -> u16 { 47833 }
 fn def_idle() -> String { "idle".into() }
@@ -376,6 +379,7 @@ impl Default for Settings {
             call_join_melody: def_call_join_melody(),
             call_leave_sound: String::new(),
             call_leave_melody: def_call_leave_melody(),
+            call_end_melody: def_call_end_melody(),
             ctx_menu: false,
             message_sound: String::new(),
             file_sound: String::new(),

@@ -430,6 +430,12 @@ button .ic { vertical-align: -2px; }
 /* ---------- Discord-like call screen ---------- */
 #call-screen { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; overflow: hidden; background: #090910; color: var(--cs-text, #f2f3f5); font-family: "Segoe UI", system-ui, sans-serif; --cs-tile: 120px; --cs-avatar: 120px; --cs-ring: #23a559; --cs-ring-w: 4px; --cs-bg: #1b1230; --cs-bg-from: #1b1230; --cs-bg-to: #120d20; --cs-accent: #7c3aed; --cs-text: #f2f3f5; }
 #call-screen.hidden { display: none; }
+/* чат рядом: звонок — левая половина окна, чат звонка — правая */
+body.cs-side-chat #call-screen { right: 50%; border-right: 1px solid rgba(255,255,255,.1); }
+body.cs-side-chat #layout { grid-template-columns: 1fr !important; margin-left: calc(50% + 4px); }
+body.cs-side-chat #contacts, body.cs-side-chat #details { display: none; }
+body.cs-side-chat .cs-search { width: 150px; }
+#cs-chat.on { background: var(--cs-accent); color: #fff; }
 body.call-screen { overflow: hidden; }
 body.call-screen #call-panel { z-index: 85; top: 58px; right: 18px; max-height: calc(100vh - 130px); }
 .cs-bg { position: absolute; inset: -40px; background: linear-gradient(180deg, var(--cs-bg-from), var(--cs-bg-to)); filter: saturate(1.15); }
@@ -447,7 +453,6 @@ body.call-screen #call-panel { z-index: 85; top: 58px; right: 18px; max-height: 
 .cs-badge { width: 27px; height: 27px; border-radius: 50%; background: var(--cs-accent); display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--cs-accent) 22%, transparent); overflow: hidden; }
 .cs-badge img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cs-server b { font-size: 14px; letter-spacing: .4px; text-transform: uppercase; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cs-top-mid { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; }
 .cs-search { margin-left: auto; width: 238px; height: 27px; border-radius: 7px; background: rgba(0,0,0,.42); border: 1px solid rgba(255,255,255,.05); display: flex; align-items: center; gap: 7px; padding: 0 9px; color: #949ba4; font-size: 12px; }
 .cs-search input { all: unset; flex: 1; min-width: 0; color: var(--cs-text); }
 .cs-search svg { width: 15px; height: 15px; fill: currentColor; }

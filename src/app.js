@@ -562,6 +562,8 @@ async function loadAll() {
   if (joinName) joinName.textContent = settings.call_join_sound
     ? fileName(settings.call_join_sound)
     : (document.querySelector(`[data-call-join="${CSS.escape(joinMelody)}"]`)?.textContent || "Классика");
+  const endMelody = settings.call_end_melody || "soft";
+  document.querySelectorAll("[data-call-end]").forEach((b) => b.classList.toggle("active", b.dataset.callEnd === endMelody));
   const leaveMelody = settings.call_leave_melody || "default";
   document.querySelectorAll("[data-call-leave]").forEach((b) => b.classList.toggle("active", !settings.call_leave_sound && b.dataset.callLeave === leaveMelody));
   const leaveName = $("#call-leave-sound-name");
@@ -3030,7 +3032,16 @@ const SOFT_SOUNDS = {
   message: [[880, 0, 0.22, 0.16], [1318.5, 0.08, 0.34, 0.13]],
   file: [[784, 0, 0.18, 0.12], [987.8, 0.09, 0.18, 0.12], [1318.5, 0.18, 0.46, 0.14]],
   notify: [[1046.5, 0, 0.7, 0.13], [1568, 0, 0.5, 0.045], [1318.5, 0.16, 0.6, 0.08]],
+  // кладёшь трубку
+  end_soft: [[659.3, 0, 0.22, 0.14], [440, 0.12, 0.42, 0.13]],
+  end_chime: [[880, 0, 0.2, 0.12], [659.3, 0.11, 0.22, 0.12], [523.3, 0.22, 0.5, 0.13]],
+  end_drop: [[392, 0, 0.12, 0.17], [261.6, 0.07, 0.34, 0.15]],
+  end_busy: [[425, 0, 0.2, 0.12], [425, 0.32, 0.2, 0.12], [425, 0.64, 0.2, 0.12]],
 };
+function playCallEndSound(name) {
+  const m = name || settings?.call_end_melody || "soft";
+  if (m !== "off") softChime("end_" + m);
+}
 function softChime(name) {
   if (!settings?.sound) return;
   const notes = SOFT_SOUNDS[name]; if (!notes) return;
@@ -3946,6 +3957,7 @@ function switchSeg(name) {
 }
 $("#btn-files-pane").onclick = () => switchSeg($("#files-pane").classList.contains("hidden") ? "files" : "chat");
 function updateVoiceBar() {
+  try { updateScreenBtn(); } catch {}
   const bar = $("#voice-bar"); if (!bar) return;
   if (!inVoice()) { bar.classList.add("hidden"); $("#vb-watch").classList.add("hidden"); renderCallScreen(); return; }
   bar.classList.remove("hidden"); $("#vb-watch").classList.remove("hidden");
@@ -4112,6 +4124,8 @@ function renderCallScreen() {
   document.body.classList.toggle("call-compact", inVoice() && !callScreenOpen);
   syncCallScreenEsc(active);
   if (!active) {
+    document.body.classList.remove("cs-side-chat");
+    $("#cs-chat")?.classList.remove("on");
     const sb = $("#cs-shares"), pb = $("#cs-people");
     if (sb) sb.innerHTML = "";
     if (pb) pb.innerHTML = "";
@@ -4141,17 +4155,30 @@ $("#vb-deaf").onclick = toggleDeafen;
 $("#vb-screen").onclick = startScreen;
 $("#vb-cam").onclick = startCamera;
 $("#vb-panel").onclick = () => $("#call-panel").classList.toggle("hidden");
-$("#vb-hang").onclick = () => { if (groupCall) hangupGroup(); else hangup(); };
+$("#vb-hang").onclick = () => { playCallEndSound(); if (groupCall) hangupGroup(); else hangup(); };
 $("#vb-open").onclick = () => { callScreenOpen = true; renderCallScreen(); };
 $("#cs-mic").onclick = toggleMic;
 $("#cs-deaf").onclick = toggleDeafen;
 $("#cs-cam").onclick = startCamera;
 $("#cs-screen").onclick = startScreen;
 $("#cs-panel").onclick = () => { $("#call-panel").classList.toggle("hidden"); syncCallScreenControls(); };
-$("#cs-hang").onclick = () => { if (groupCall) hangupGroup(); else hangup(); };
-$("#cs-chat").onclick = () => { callScreenOpen = false; renderCallScreen(); };
+$("#cs-hang").onclick = () => { playCallEndSound(); if (groupCall) hangupGroup(); else hangup(); };
+// Чат рядом: экран звонка уходит в левую половину окна, справа — чат этого
+// звонка (группы или собеседника), в него можно писать, не выходя из звонка.
+async function toggleCallSideChat(force) {
+  const on = force ?? !document.body.classList.contains("cs-side-chat");
+  document.body.classList.toggle("cs-side-chat", on);
+  $("#cs-chat")?.classList.toggle("on", on);
+  if (!on) return;
+  try {
+    if (groupCall && selGroup !== groupCall.id) await selectGroup(groupCall.id);
+    else if (currentCall && selectedIp !== currentCall) await selectPeer(currentCall);
+  } catch {}
+  switchSeg("chat");
+  $("#chat-input")?.focus();
+}
+$("#cs-chat").onclick = () => toggleCallSideChat();
 $("#cs-more").onclick = (e) => { e.stopPropagation(); $("#cs-menu").classList.toggle("hidden"); };
-$("#cs-menu-chat").onclick = () => { $("#cs-menu").classList.add("hidden"); callScreenOpen = false; renderCallScreen(); };
 $("#cs-menu-files").onclick = () => { $("#cs-menu").classList.add("hidden"); callScreenOpen = false; renderCallScreen(); switchSeg("files"); };
 $("#cs-menu-panel").onclick = () => { $("#cs-menu").classList.add("hidden"); $("#call-panel").classList.toggle("hidden"); };
 $("#cs-search").addEventListener("input", renderCallScreenStage);
@@ -4821,6 +4848,7 @@ async function startShareStream(stream, label, withAudio, kind = "screen", audio
 }
 function updateScreenBtn() {
   const b = $("#btn-screen"); if (!b) return;
+  b.classList.toggle("hidden", inVoice());
   const onScreen = Object.values(myShares).some((s) => s.kind !== "camera");
   b.innerHTML = onScreen ? '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M6,6H18V18H6Z"/></svg> Стоп' : '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M14,10V22H4a2,2,0,0,1-2-2V10Z"/><path d="M22,10V20a2,2,0,0,1-2,2H16V10Z"/><path d="M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z"/></svg> Экран';
   syncCallScreenControls();
@@ -5163,6 +5191,8 @@ $("#peer-search").addEventListener("input", renderContacts);
 $("#btn-details").onclick = () => {
   const open = document.body.classList.toggle("details-open");
   if (open) previewCamera(); else stopCameraPreview();
+  // закрыли настройки — все разделы свёрнуты к следующему открытию
+  if (!open) document.querySelectorAll("#details details[open]").forEach((d) => { d.open = false; });
 };
 try {
   navigator.mediaDevices?.addEventListener("devicechange", () => {
@@ -5587,6 +5617,14 @@ $("#btn-call-join-clear").onclick = async () => {
     toast("Стандартный звук ответа включён");
   } catch (e) { toast("" + e, true); }
 };
+document.querySelectorAll("[data-call-end]").forEach((b) => {
+  b.onclick = async () => {
+    settings.call_end_melody = b.dataset.callEnd;
+    document.querySelectorAll("[data-call-end]").forEach((x) => x.classList.toggle("active", x === b));
+    playCallEndSound(b.dataset.callEnd);
+    try { await invoke("save_settings", { settings }); } catch (e) { toast("Не сохранилось: " + e, true); }
+  };
+});
 document.querySelectorAll("[data-call-leave]").forEach((b) => {
   b.onclick = async () => {
     settings.call_leave_melody = b.dataset.callLeave;
@@ -6078,6 +6116,7 @@ $("#cm-accept").onclick = async () => {
   acceptCall();
 };
 $("#cm-decline").onclick = async () => {
+  playCallEndSound();
   if (pendingOffer?.group?.id) {
     const gr = pendingOffer.group;
     groupCallLive[gr.id] = { notified: true, session: gr.session || "", name: gr.name || "", initiator: gr.initiator || pendingOffer.ip, by: { [pendingOffer.ip]: { members: [pendingOffer.ip], at: Date.now() } } };
@@ -6214,14 +6253,14 @@ async function sendAudioToChat(path, opts = {}) {
   const targets = group
     ? (group.members || []).filter((ip) => ip !== myIp && peers.find((p) => p.ip === ip)?.online)
     : [peerIp];
-  if (!targets.length) { toast("Нет получателей в сети", true); return null; }
   let audio = path;
   try { audio = await invoke("stage_chat_audio", { path }); } catch {}
   const what = isChatVideo(audio) ? "видео" : /^safedrop-voice-/i.test(fileName(audio)) ? "голосовое" : "аудио";
   // Личный чат: друг не в сети или связь оборвалась — сообщение всё равно
   // сохраняется со статусом «отправлено», и Rust (flush_pending_for_peer) пришлёт
   // сначала файл, потом сообщение, когда друг появится. Как с обычным текстом.
-  const offline = !group && !peers.find((p) => p.ip === peerIp)?.online;
+  // никого нет в сети: сообщение сохранится, файл и его дошлёт Rust (flush_pending_for_peer)
+  const offline = group ? !targets.length : !peers.find((p) => p.ip === peerIp)?.online;
   // Сообщение — сразу (у собеседника оно появится, файл догрузится следом),
   // файл — всем получателям параллельно и без вопроса «принять?» (chat-media).
   const images = opts.images || [];
@@ -6236,7 +6275,8 @@ async function sendAudioToChat(path, opts = {}) {
   if (offline) {
     // Rust (flush_pending_for_peer) пришлёт файл, когда друг появится
     const who = peers.find((p) => p.ip === peerIp);
-    toast(`${who ? dispName(who) : "Собеседник"} сейчас не на связи — ${what} уйдёт, когда он появится`);
+    toast(group ? `В группе сейчас никого нет в сети — ${what} уйдёт, когда кто-то появится`
+      : `${who ? dispName(who) : "Собеседник"} сейчас не на связи — ${what} уйдёт, когда он появится`);
     return m;
   }
   void Promise.allSettled(targets.map((t) => invoke("send_chat_media", { peerIp: t, filePath: audio }))).then((res) => {

@@ -1483,7 +1483,13 @@ async fn flush_pending_for_peer(app: &AppHandle, peer_ip: &str, include_extras: 
                     }));
                 }
             } else if let Some((gid, gname, members)) = group {
-                for m in rows.iter().rev().filter(|m| m.from_me && m.status == "sent").take(100) {
+                // Группа: «доставлено» ставится, как только дошло до одного участника,
+                // поэтому досылаем каждому, кому не дошло (по его ack), за последнюю неделю.
+                let since = chrono::Utc::now().timestamp_millis() - EXTRAS_WINDOW_MS;
+                for m in rows.iter().rev()
+                    .filter(|m| m.from_me && m.sent_at > since && !m.delivered_to.iter().any(|x| x == peer_ip))
+                    .take(100) {
+                    if !m.audio.is_empty() { audio_of.insert(m.id.clone(), m.audio.clone()); }
                     jobs.push(serde_json::json!({
                         "kind": "chat", "id": m.id, "sent_at": m.sent_at, "from": nick, "nickname": nick,
                         "text": m.text, "ts": m.ts, "image": m.image, "images": m.images,
