@@ -1,4 +1,5 @@
 import { invoke, listen, listenHere, isDemo, isElectron, tauriFile, bridgeInfo } from "./tauri-shim.js";
+import { uiIcon } from "./ui-icons.js";
 
 if (isElectron) document.documentElement.classList.add("electron");
 
@@ -706,7 +707,7 @@ function renderConv() {
   if (g) {
     const on = g.members.filter((m) => peers.find((p) => p.ip === m)?.online);
     $("#conv-name").textContent = g.name;
-    $("#conv-sub").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><circle cx="9" cy="8" r="3"/><path d="M14,11H4A2,2,0,0,0,2,13v5H6V15H4V13A1,1,0,0,1,5,12H13a1,1,0,0,1,1,1v2H12v3h4V13A2,2,0,0,0,14,11Z"/><circle cx="17" cy="9" r="2.5"/><path d="M20,11.5A1.5,1.5,0,0,0,18.5,10H15a3,3,0,0,1,2,2.82V18H15v3h4V14.82A3,3,0,0,1,20,13Z"/></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length} в сети${liveNow ? ` · <span style="color:#3ddc84">${PHONE_IC} идёт звонок: ${liveNow.members.length}</span>` : ""}`;
+    $("#conv-sub").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length} в сети${liveNow ? ` · <span style="color:#3ddc84">${PHONE_IC} идёт звонок: ${liveNow.members.length}</span>` : ""}`;
     setUiAvatar($("#conv-ava"), groupAva(g, "md").replace('class="ava md', 'id="conv-ava" class="ava md'));
     $("#btn-call").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg> ${liveNow ? "Войти в звонок" : "Группе"}`;
     $("#btn-call").classList.toggle("live-call", !!liveNow);
@@ -736,7 +737,7 @@ function renderPeerCard() {
     const on = g.members.filter((m) => peers.find((p) => p.ip === m)?.online);
     $("#rc-nick").textContent = g.name;
     $("#rc-sub").textContent = g.members.map((m) => { const p = peers.find((x) => x.ip === m); return p ? dispName(p) : m; }).join(", ") || "пустая группа";
-    $("#rc-ping").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><circle cx="9" cy="8" r="3"/><path d="M14,11H4A2,2,0,0,0,2,13v5H6V15H4V13A1,1,0,0,1,5,12H13a1,1,0,0,1,1,1v2H12v3h4V13A2,2,0,0,0,14,11Z"/><circle cx="17" cy="9" r="2.5"/><path d="M20,11.5A1.5,1.5,0,0,0,18.5,10H15a3,3,0,0,1,2,2.82V18H15v3h4V14.82A3,3,0,0,1,20,13Z"/></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length}`;
+    $("#rc-ping").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length}`;
     setUiAvatar($("#rc-avatar"), groupAva(g, "lg").replace('class="ava lg', 'id="rc-avatar" class="ava lg'));
     $("#rc-rename").onclick = renameSel;
     $("#rc-rename").title = "Изменить группу";
@@ -857,7 +858,7 @@ function renderGroups() {
     d.dataset.gid = g.id;
     const groupTypingKey = `g:${g.id}`;
     const groupTypingText = typingPeers.has(groupTypingKey) && typingPeers.get(groupTypingKey)?.size ? typingLabel(groupTypingKey) : "";
-    d.innerHTML = `${groupAva(g, "sm")}<div class="meta"><b><span class="nm">${esc(g.name)}</span>${groupTypingText ? `<span class="typing-badge" style="margin-left:6px;font-size:11px;color:#3ddc84;">${esc(groupTypingText)}</span>` : ""}</b><small><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><circle cx="9" cy="8" r="3"/><path d="M14,11H4A2,2,0,0,0,2,13v5H6V15H4V13A1,1,0,0,1,5,12H13a1,1,0,0,1,1,1v2H12v3h4V13A2,2,0,0,0,14,11Z"/><circle cx="17" cy="9" r="2.5"/><path d="M20,11.5A1.5,1.5,0,0,0,18.5,10H15a3,3,0,0,1,2,2.82V18H15v3h4V14.82A3,3,0,0,1,20,13Z"/></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on}${live ? ` · <span style="color:#3ddc84">${PHONE_IC} звонок: ${live.members.length}</span>` : ""}${busy ? ' · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg>' : ""}${unread[`g:${g.id}`] ? ` · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M20,2H4A2,2,0,0,0,2,4V22l4-4H20a2,2,0,0,0,2-2V4A2,2,0,0,0,20,2Z"/></svg>${unread[`g:${g.id}`]}` : ""}</small></div>`;
+    d.innerHTML = `${groupAva(g, "sm")}<div class="meta"><b><span class="nm">${esc(g.name)}</span>${groupTypingText ? `<span class="typing-badge" style="margin-left:6px;font-size:11px;color:#3ddc84;">${esc(groupTypingText)}</span>` : ""}</b><small><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on}${live ? ` · <span style="color:#3ddc84">${PHONE_IC} звонок: ${live.members.length}</span>` : ""}${busy ? ' · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg>' : ""}${unread[`g:${g.id}`] ? ` · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M20,2H4A2,2,0,0,0,2,4V22l4-4H20a2,2,0,0,0,2-2V4A2,2,0,0,0,20,2Z"/></svg>${unread[`g:${g.id}`]}` : ""}</small></div>`;
     d.onclick = () => selectGroup(g.id);
     box.appendChild(d);
   }
@@ -3463,7 +3464,7 @@ function renderServer(st) {
   badge.textContent = server ? (labels[srv.state] || srv.state || "") : "";
   badge.className = "srv-badge" + (!server ? "" : srv.state === "online" ? " on" : srv.state === "connecting" ? " wait" : " err");
   const brand = $("#brand-mode");
-  brand.textContent = online ? "Сервер" : "Напрямую";
+  brand.innerHTML = uiIcon(online ? "server" : "direct") + (online ? " Сервер" : " Напрямую");
   brand.classList.toggle("srv", online);
   brand.title = online ? "Связь через сервер SafeDrop; с друзьями без сервера — напрямую"
     : server ? "Сервер сейчас недоступен — пока работаем напрямую (LAN, Radmin)" : "Сервер не подключён — работаем напрямую (LAN, Radmin)";
@@ -3875,7 +3876,7 @@ function renderCallStage() {
   box.innerHTML = "";
   const myLetter = ((profile.nickname || settings?.device_name || "?"))[0].toUpperCase();
   const me = document.createElement("div");
-  me.innerHTML = tileHTML({ key: "me", ava: `<span class="ava lg"><span>${avaInner(profile.avatar, myLetter)}</span></span>`, name: "Ты", sub: deafened ? "звук выключен" : (micIsMuted() ? "мут" : "в звонке"), mic: micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>' });
+  me.innerHTML = tileHTML({ key: "me", ava: `<span class="ava lg"><span>${avaInner(profile.avatar, myLetter)}</span></span>`, name: "Ты", sub: deafened ? "звук выключен" : (micIsMuted() ? "мут" : "в звонке"), mic: uiIcon(micIsMuted() ? "mic-off" : "mic") });
   box.appendChild(me.firstChild);
   const addPeer = (ip) => {
     const p = peers.find((x) => x.ip === ip);
@@ -3969,12 +3970,12 @@ function updateVoiceBar() {
   renderCallScreen();
 }
 function syncVbMic() {
-  const b = $("#vb-mic"); if (b) { b.innerHTML = micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>'; b.classList.toggle("off", micIsMuted()); }
-  const m = $("#me-mic"); if (m) m.innerHTML = micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>';
+  const b = $("#vb-mic"); if (b) { b.innerHTML = uiIcon(micIsMuted() ? "mic-off" : "mic"); b.classList.toggle("off", micIsMuted()); }
+  const m = $("#me-mic"); if (m) m.innerHTML = uiIcon(micIsMuted() ? "mic-off" : "mic");
   syncCallScreenControls();
 }
 function syncVbDeaf() {
-  const b = $("#vb-deaf"); if (b) { b.innerHTML = deafened ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><path d="M16.5,12a4.5,4.5,0,0,0-2.5-4v8A4.5,4.5,0,0,0,16.5,12Z"/></svg>'; b.classList.toggle("off", deafened); }
+  const b = $("#vb-deaf"); if (b) { b.innerHTML = uiIcon(deafened ? "sound-off" : "sound"); b.classList.toggle("off", deafened); }
   syncCallScreenControls();
 }
 let callScreenOpen = true;
@@ -4006,16 +4007,12 @@ function syncCallScreenControls() {
   const mic = $("#cs-mic");
   if (mic) {
     mic.classList.toggle("off", micIsMuted());
-    mic.innerHTML = micIsMuted()
-      ? '<svg viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>'
-      : '<svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1H3v1a9 9 0 0 0 8 8.9V22h2v-2.1a9 9 0 0 0 8-8.9v-1z"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
+    mic.innerHTML = uiIcon(micIsMuted() ? "mic-off" : "mic", "") + '<svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
   }
   const deaf = $("#cs-deaf");
   if (deaf) {
     deaf.classList.toggle("off", deafened);
-    deaf.innerHTML = deafened
-      ? '<svg viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>'
-      : '<svg viewBox="0 0 24 24"><path d="M12 2a9 9 0 0 0-9 9v7a3 3 0 0 0 3 3h2v-8H5v-2a7 7 0 0 1 14 0v2h-3v8h2a3 3 0 0 0 3-3v-7a9 9 0 0 0-9-9z"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
+    deaf.innerHTML = uiIcon(deafened ? "sound-off" : "sound", "") + '<svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
   }
   const cam = $("#cs-cam");
   if (cam) cam.classList.toggle("off", Object.values(myShares).some((s) => s.kind === "camera"));
@@ -4110,7 +4107,7 @@ function renderCallScreenStage() {
     const tile = document.createElement("div");
     tile.className = "cs-person" + (person.state ? " not-in" : "");
     tile.dataset.spk = person.key;
-    tile.innerHTML = `${person.ava}<b>${esc(person.name)}</b>${person.state ? `<small class="cs-state">${esc(person.state)}</small>` : ""}${person.muted ? '<span class="cs-mic"><svg viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>' : ""}`;
+    tile.innerHTML = `${person.ava}<b>${esc(person.name)}</b>${person.state ? `<small class="cs-state">${esc(person.state)}</small>` : ""}${person.muted ? `<span class="cs-mic">${uiIcon("mic-off", "")}</span>` : ""}`;
     peopleBox.appendChild(tile);
   }
   box.classList.toggle("single", !shares.length && people.length === 1);
@@ -4178,6 +4175,26 @@ async function toggleCallSideChat(force) {
   $("#chat-input")?.focus();
 }
 $("#cs-chat").onclick = () => toggleCallSideChat();
+$("#cs-min").onclick = () => { callScreenOpen = false; renderCallScreen(); };
+// Иконки кнопок из набора System UI Line Icons (src/ui-icons.js): первая иконка
+// кнопки меняется на новую, текст и стрелка выбора остаются.
+const UI_STATIC_ICONS = [
+  ["#btn-details", "settings"], ["#btn-add", "user-add"], ["#btn-scan", "scan"], ["#btn-group-add", "users"],
+  ["#btn-clear-chat", "trash"], ["#btn-msg-search", "search"], ["#btn-search-global", "search"], ["#cs-search", null],
+  ["#vb-cam", "camera"], ["#cs-cam", "camera"], ["#vb-watch", "watch"], ["#cs-yt", "watch"],
+  ["#vb-browser", "browser"], ["#cs-browser", "browser"], ["#vb-screen", "cast"], ["#cs-screen", "cast"],
+  ["#vb-panel", "volumes"], ["#cs-panel", "volumes"], ["#cs-chat", "chat"], ["#cs-more", "more"],
+  ["#btn-files-pane", "files"], ["#cs-min", "close-call"], ["#btn-notif-win", "bell"],
+];
+function applyUiIcons() {
+  for (const [sel, name] of UI_STATIC_ICONS) {
+    const el = sel === "#cs-search" ? document.querySelector(".cs-search") : document.querySelector(sel);
+    const old = el?.querySelector("svg:not(.chev)");
+    if (!old) continue;
+    old.outerHTML = uiIcon(name || "search", (old.getAttribute("class") || "").replace(/\bui\b/, "").trim());
+  }
+}
+applyUiIcons();
 $("#cs-more").onclick = (e) => { e.stopPropagation(); $("#cs-menu").classList.toggle("hidden"); };
 $("#cs-menu-files").onclick = () => { $("#cs-menu").classList.add("hidden"); callScreenOpen = false; renderCallScreen(); switchSeg("files"); };
 $("#cs-menu-panel").onclick = () => { $("#cs-menu").classList.add("hidden"); $("#call-panel").classList.toggle("hidden"); };
@@ -4850,7 +4867,7 @@ function updateScreenBtn() {
   const b = $("#btn-screen"); if (!b) return;
   b.classList.toggle("hidden", inVoice());
   const onScreen = Object.values(myShares).some((s) => s.kind !== "camera");
-  b.innerHTML = onScreen ? '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M6,6H18V18H6Z"/></svg> Стоп' : '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M14,10V22H4a2,2,0,0,1-2-2V10Z"/><path d="M22,10V20a2,2,0,0,1-2,2H16V10Z"/><path d="M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z"/></svg> Экран';
+  b.innerHTML = onScreen ? '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M6,6H18V18H6Z"/></svg> Стоп' : uiIcon("cast") + " Экран";
   syncCallScreenControls();
 }
 async function stopShare(shareId, notifyPeers = true) {
@@ -6750,7 +6767,7 @@ try {
       }
       pendingOffer = { ip, sdp, group };
       $("#cm-name").textContent = `${group.name || "Группа"} — звонит ${from} · ${ip}`;
-      $("#cm-avatar").outerHTML = `<span class="ava lg"><span><svg class="ic" viewBox="0 0 24 24" style="width:28px;height:28px"><circle cx="9" cy="8" r="3"/><path d="M14,11H4A2,2,0,0,0,2,13v5H6V15H4V13A1,1,0,0,1,5,12H13a1,1,0,0,1,1,1v2H12v3h4V13A2,2,0,0,0,14,11Z"/><circle cx="17" cy="9" r="2.5"/><path d="M20,11.5A1.5,1.5,0,0,0,18.5,10H15a3,3,0,0,1,2,2.82V18H15v3h4V14.82A3,3,0,0,1,20,13Z"/></svg></span></span>`.replace('class="ava lg', 'id="cm-avatar" class="ava lg');
+      $("#cm-avatar").outerHTML = `<span class="ava lg"><span><svg class="ic" viewBox="0 0 24 24" style="width:28px;height:28px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg></span></span>`.replace('class="ava lg', 'id="cm-avatar" class="ava lg');
       $("#call-modal").classList.remove("hidden");
       incomingRingtoneStart(); pingHidden();
       return;

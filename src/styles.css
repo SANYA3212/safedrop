@@ -338,6 +338,9 @@ html.os-linux:not(.electron) select { -webkit-appearance: none; appearance: none
 
 /* inline SVG icons */
 .ic { width: 1em; height: 1em; fill: currentColor; flex-shrink: 0; }
+/* контурные иконки (src/ui-icons.js): линия потолще, чтобы читались в 16–21 px */
+svg.ui g, svg.ui path { stroke-width: 1.35; }
+#brand-mode svg.ui { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; }
 button .ic { vertical-align: -2px; }
 
 .ring-melodies { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
