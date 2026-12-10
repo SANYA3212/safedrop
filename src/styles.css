@@ -447,15 +447,7 @@ body.call-screen #call-panel { z-index: 85; top: 58px; right: 18px; max-height: 
 .cs-badge { width: 27px; height: 27px; border-radius: 50%; background: var(--cs-accent); display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--cs-accent) 22%, transparent); overflow: hidden; }
 .cs-badge img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cs-server b { font-size: 14px; letter-spacing: .4px; text-transform: uppercase; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cs-live { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px 0 4px; border-radius: 4px; background: rgba(255,255,255,.06); color: var(--cs-text); font-size: 12px; font-weight: 700; }
-.cs-live i { width: 22px; height: 15px; border-radius: 3px; background: var(--cs-accent); display: grid; place-items: center; font-style: normal; font-size: 10px; }
 .cs-top-mid { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; }
-.cs-top-mid .cs-live { margin-right: 6px; }
-.cs-ico { width: 24px; height: 24px; display: grid; place-items: center; color: #b5bac1; opacity: .95; }
-.cs-ico svg { width: 19px; height: 19px; fill: currentColor; }
-.cs-icon-btn { width: 26px; height: 26px; border: 0; border-radius: 5px; background: transparent; color: #b5bac1; display: grid; place-items: center; cursor: pointer; }
-.cs-icon-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
-.cs-icon-btn svg { width: 18px; height: 18px; fill: currentColor; }
 .cs-search { margin-left: auto; width: 238px; height: 27px; border-radius: 7px; background: rgba(0,0,0,.42); border: 1px solid rgba(255,255,255,.05); display: flex; align-items: center; gap: 7px; padding: 0 9px; color: #949ba4; font-size: 12px; }
 .cs-search input { all: unset; flex: 1; min-width: 0; color: var(--cs-text); }
 .cs-search svg { width: 15px; height: 15px; fill: currentColor; }

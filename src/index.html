@@ -54,8 +54,7 @@
         <div class="conv-meta"><b id="conv-name">Выбери контакт</b><span id="conv-sub">слева, чтобы начать общение</span><span id="conv-typing" class="typing hidden"></span></div>
         <div class="conv-actions">
           <button id="btn-call" class="pill-btn accent" title="Позвонить"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg> Звонок</button>
-          <button id="btn-hangup" class="pill-btn danger hidden" title="Завершить">Завершить</button>
-          <button id="btn-sendfile" class="pill-btn" title="Отправить файлы"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21.66,12a2,2,0,0,1-1.14,1.81L5.87,20.75A2.08,2.08,0,0,1,5,21a2,2,0,0,1-1.82-2.82L5.46,13H11a1,1,0,0,0,0-2H5.46L3.18,5.87A2,2,0,0,1,5.86,3.25h0l14.65,6.94A2,2,0,0,1,21.66,12Z"/></svg> Файл</button>
+          
           <button id="btn-clear-chat" class="pill-btn" title="Очистить чат"><svg class="ic" viewBox="0 0 24 24"><path d="M17,4V5H15V4H9V5H7V4A2,2,0,0,1,9,2h6A2,2,0,0,1,17,4Z"/><path d="M20,6H4A1,1,0,0,0,4,8H5V20a2,2,0,0,0,2,2H17a2,2,0,0,0,2-2V8h1a1,1,0,0,0,0-2Z"/></svg></button>
           <button id="btn-msg-search" class="pill-btn" title="Поиск по сообщениям"><svg class="ic" viewBox="0 0 24 24"><path d="M10,2a8,8,0,1,0,4.9,14.3l5,5,1.4-1.4-5-5A8,8,0,0,0,10,2Zm0,2a6,6,0,1,1,0,12,6,6,0,0,1,0-12Z"/></svg></button>
           <button id="btn-screen" class="pill-btn" title="Демонстрация экрана"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M14,10V22H4a2,2,0,0,1-2-2V10Z"/><path d="M22,10V20a2,2,0,0,1-2,2H16V10Z"/><path d="M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z"/></svg> Экран</button>
@@ -119,7 +118,6 @@
         <div class="peer-top"><span id="rc-avatar" class="ava lg"><span>?</span></span>
           <div><h2 id="rc-nick">—</h2><div id="rc-sub" class="muted">—</div><div id="rc-ping" class="muted">—</div></div>
         </div>
-        <div class="grid2"><button id="rc-call" class="primary"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg> Позвонить</button><button id="rc-send"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21.66,12a2,2,0,0,1-1.14,1.81L5.87,20.75A2.08,2.08,0,0,1,5,21a2,2,0,0,1-1.82-2.82L5.46,13H11a1,1,0,0,0,0-2H5.46L3.18,5.87A2,2,0,0,1,5.86,3.25h0l14.65,6.94A2,2,0,0,1,21.66,12Z"/></svg> Файл</button></div>
         <div class="grid4"><button id="rc-rename" title="Локальное имя"><svg class="ic" viewBox="0 0 24 24"><path d="M20.71,7.04a1,1,0,0,0,0-1.41l-2.34-2.34a1,1,0,0,0-1.41,0l-1.83,1.83,3.75,3.75Z"/><path d="M3,17.25V21H6.75L17.81,9.94,14.06,6.19Z"/></svg></button><button id="rc-avatar-btn" title="Назначить аватарку"><svg class="ic" viewBox="0 0 24 24"><path d="M20,3H4A2,2,0,0,0,2,5V16.76l4.88-4.88A3,3,0,0,1,11,11.76l.87-.88A3,3,0,0,1,14,10a3,3,0,0,1,2.12.88L22,16.76V5A2,2,0,0,0,20,3ZM11,9a2,2,0,1,1,2-2A2,2,0,0,1,11,9ZM21.93,19.51a2,2,0,0,1-1.42,1.42A1.7,1.7,0,0,1,20,21H4a1.7,1.7,0,0,1-.51-.07,2,2,0,0,1-1.42-1.42L4,17.58l4.29-4.29a1,1,0,0,1,1.42,0L11,14.59l2.29-2.3a1,1,0,0,1,1.42,0L20,17.58Z"/></svg></button><button id="rc-trust" title="Доверенный"><svg class="ic" viewBox="0 0 24 24"><path d="M12,2l3.09,6.26L22,9.27l-5,4.87,1.18,6.88L12,17.77l-6.18,3.25L7,14.14,2,9.27l6.91-1.01Z"/></svg></button><button id="rc-del" title="Удалить"><svg class="ic" viewBox="0 0 24 24"><path d="M17,4V5H15V4H9V5H7V4A2,2,0,0,1,9,2h6A2,2,0,0,1,17,4Z"/><path d="M20,6H4A1,1,0,0,0,4,8H5V20a2,2,0,0,0,2,2H17a2,2,0,0,0,2-2V8h1a1,1,0,0,0,0-2Z"/></svg></button></div>
       </div>
       <div id="rc-key" class="muted rc-key"></div>
@@ -476,10 +474,6 @@
   <header class="cs-top">
     <div class="cs-server"><span class="cs-badge" id="cs-badge">S</span><b id="cs-title">Звонок</b></div>
     <div class="cs-top-mid">
-      <span class="cs-live"><i>▣</i>ВКЛЮЧЕНО</span>
-      <span class="cs-ico" title="Закреплённые"><svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.1 6.7.9-4.9 4.7 1.2 6.6L12 17.2 6.1 20.3l1.2-6.6L2.4 9l6.7-.9z"/></svg></span>
-      <span class="cs-ico" title="Участники"><svg viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm7 1a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20a7 7 0 0 1 14 0v1H2zm15 1v-1a8.9 8.9 0 0 0-2.3-6A5 5 0 0 1 22 19v2z"/></svg></span>
-      <span class="cs-ico" title="Профиль"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0z"/></svg></span>
       <button id="cs-chat" class="cs-icon-btn" title="Вернуться в чат"><svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-6 5V5a2 2 0 0 1 2-2zm2 5v2h12V8zm0 4v2h8v-2z"/></svg></button>
     </div>
     <div class="cs-search"><input id="cs-search" placeholder="Искать" /><svg viewBox="0 0 24 24"><path d="M10 2a8 8 0 1 0 4.9 14.3l5 5 1.4-1.4-5-5A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg></div>
@@ -635,8 +629,8 @@
 <div id="group-modal" class="hidden overlay"><div class="modal text"><h2 id="group-title">Новая группа</h2><div class="group-avatar-row"><span id="group-avatar-preview" class="ava lg"><span>?</span></span><div class="col"><button id="group-avatar-pick">Выбрать аватарку…</button><button id="group-avatar-clear">Убрать</button></div></div><label>Название<input id="group-name" maxlength="40" placeholder="Например, Команда" /></label><div class="muted">Участники:</div><div id="group-members"></div><div class="row center"><button id="group-save" class="primary">Сохранить</button><button id="group-leave" class="hidden">Выйти из группы</button><button id="group-del" class="danger hidden">Удалить группу</button><button id="group-cancel">Отмена</button></div></div></div>
 
 <div id="call-panel" class="hidden">
-  <div class="cp-head"><b id="cp-title">Звонок</b><div class="cp-head-btns"><button id="cp-close" title="Закрыть (Esc)"><svg class="ic" viewBox="0 0 24 24"><path d="M13.41,12l4.29-4.29a1,1,0,0,0-1.41-1.41L12,10.59,7.71,6.29A1,1,0,0,0,6.29,7.71L10.59,12,6.29,16.29a1,1,0,0,0,1.41,1.41L12,13.41l4.29,4.29a1,1,0,0,0,1.41-1.41Z"/></svg></button><button id="cp-hang" class="danger">Завершить</button></div></div>
-  <label>Мой микрофон <button id="cp-mute" title="Мут"><svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg></button><input id="cp-micvol" type="range" min="0" max="300" /></label>
+  <div class="cp-head"><b id="cp-title">Звонок</b><div class="cp-head-btns"><button id="cp-close" title="Закрыть (Esc)"><svg class="ic" viewBox="0 0 24 24"><path d="M13.41,12l4.29-4.29a1,1,0,0,0-1.41-1.41L12,10.59,7.71,6.29A1,1,0,0,0,6.29,7.71L10.59,12,6.29,16.29a1,1,0,0,0,1.41,1.41L12,13.41l4.29,4.29a1,1,0,0,0,1.41-1.41Z"/></svg></button></div></div>
+  <label>Мой микрофон <input id="cp-micvol" type="range" min="0" max="300" /></label>
   <div class="muted">Участники — громкость и мут каждого:</div>
   <div id="cp-users"></div>
   <div class="muted">Демонстрации:</div>

@@ -675,7 +675,6 @@ function renderConv() {
     setUiAvatar($("#conv-ava"), groupAva(g, "md").replace('class="ava md', 'id="conv-ava" class="ava md'));
     $("#btn-call").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg> ${liveNow ? "Войти в звонок" : "Группе"}`;
     $("#btn-call").classList.toggle("live-call", !!liveNow);
-    $("#btn-hangup").classList.toggle("hidden", !groupCall);
     return;
   }
   $("#btn-call").innerHTML = '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg> Звонок';
@@ -690,7 +689,6 @@ function renderConv() {
   $("#conv-name").textContent = dispName(p);
   $("#conv-sub").textContent = `${showAddr(liveAddr(p))} · ${p.online ? `в сети · ${p.ping_ms ?? "?"} мс` : "не в сети"}`;
   setUiAvatar($("#conv-ava"), avaHTML(p, "md").replace('class="ava md', 'id="conv-ava" class="ava md'));
-  $("#btn-hangup").classList.toggle("hidden", !currentCall);
 }
 function renderPeerCard() {
   if (deferUi(renderPeerCard)) return;
@@ -3281,7 +3279,6 @@ function showCallUI(peerIp) {
   bindSharesToCall(screenCallId(), [peerIp]);
   flushOutIce(peerIp); // отправить накопившиеся кандидаты
   ringbackStop();
-  $("#btn-hangup").classList.remove("hidden");
   startCallTimer(); renderConv(); renderCallPanel(); renderCallStage(); updateVoiceBar(); updateBusy();
 }
 function hideCallUI() {
@@ -3299,7 +3296,6 @@ function hideCallUI() {
   currentCall = null; clearInterval(callTimer); ringbackStop(); ringbackStop();
   try { wtEndCall(); } catch (e) { console.error("watch end", e); }
   iceOutBuf = []; iceInBuf = [];
-  $("#btn-hangup").classList.add("hidden");
   $("#call-panel").classList.add("hidden");
   monDrop("me");
   if (pc) { try { pc.close(); } catch {} pc = null; }
@@ -3722,10 +3718,8 @@ function renderCallPanel() {
   }
   renderShareList();
 }
-$("#cp-mute").onclick = toggleMic;
 $("#cp-micvol").addEventListener("input", (e) => { settings.mic_volume = Number(e.target.value); applyMicVolume(); });
 $("#cp-micvol").addEventListener("change", () => invoke("save_settings", { settings }).catch(() => {}));
-$("#cp-hang").onclick = () => { if (groupCall) hangupGroup(); else hangup(); };
 $("#cp-close").onclick = () => { $("#call-panel").classList.add("hidden"); syncCallScreenControls(); };
 document.addEventListener("pointerdown", (e) => {
   const panel = $("#call-panel");
@@ -3927,7 +3921,6 @@ function updateVoiceBar() {
 function syncVbMic() {
   const b = $("#vb-mic"); if (b) { b.innerHTML = micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>'; b.classList.toggle("off", micIsMuted()); }
   const m = $("#me-mic"); if (m) m.innerHTML = micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>';
-  const c = $("#cp-mute"); if (c) c.innerHTML = micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>';
   syncCallScreenControls();
 }
 function syncVbDeaf() {
@@ -4317,7 +4310,6 @@ function showGroupUI() {
   }
   callScreenOpen = true;
   bindSharesToCall(screenCallId(), groupCall?.members || []);
-  $("#btn-hangup").classList.remove("hidden");
   startCallTimer(); renderConv(); renderCallPanel(); renderCallStage(); updateVoiceBar(); updateBusy();
   if (groupCall) { delete groupCallLive[groupCall.id]; scheduleGroupCallState(); }
 }
@@ -4544,7 +4536,6 @@ function endGroupCall(silent) {
   if (!currentCall) {
     clearInterval(callTimer);
     const t = $("#vb-time"); if (t) t.textContent = "00:00";
-    $("#btn-hangup").classList.add("hidden");
     $("#call-panel").classList.add("hidden");
   }
   if (hadCall && !silent) toast("Групповой звонок завершён");
@@ -5158,10 +5149,7 @@ async function addPeerDlg() {
 }
 $("#btn-add").onclick = addPeerDlg;
 $("#btn-call").onclick = () => { if (selGroup) startGroupCall(curGroup()); else startCall(selectedIp); };
-$("#rc-call").onclick = () => { if (selGroup) startGroupCall(curGroup()); else startCall(selectedIp); };
 $("#btn-screen").onclick = startScreen;
-$("#btn-hangup").onclick = () => hangup();
-$("#btn-hangup").onclick = () => { if (groupCall) hangupGroup(); else hangup(); };
 $("#me-mic").onclick = toggleMic;
 async function pickAndSend() {
   if (!selectedIp && !selGroup) return toast("Сначала выбери контакт или группу", true);
@@ -5170,8 +5158,6 @@ async function pickAndSend() {
     await sendPaths(selectedIp, paths);
   } catch (e) { toast("" + e, true); }
 }
-$("#btn-sendfile").onclick = pickAndSend;
-$("#rc-send").onclick = pickAndSend;
 $("#btn-pick-files").onclick = pickAndSend;
 // скрепка в чате: аудио, видео и картинки — сообщением прямо в чат, остальное — файлом
 async function pickAndAttach() {

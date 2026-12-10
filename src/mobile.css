@@ -113,13 +113,12 @@ html.mobile .conv-meta > span { white-space: nowrap; overflow: hidden; text-over
 html.mobile #conv-sub span { display: inline; }
 html.mobile #conv-sub .ic { width: 14px; height: 14px; }
 html.mobile .conv-actions { gap: 0; align-items: center; }
-html.mobile .conv-actions > .pill-btn:not(#btn-call):not(#btn-hangup) { display: none; }
+html.mobile .conv-actions > .pill-btn:not(#btn-call) { display: none; }
 html.mobile #btn-call {
   font-size: 0; width: 44px; height: 44px; padding: 0; border-radius: 50%;
   background: transparent; color: var(--text); display: grid; place-items: center;
 }
 html.mobile #btn-call .ic { width: 23px; height: 23px; margin: 0 !important; vertical-align: 0 !important; }
-html.mobile #btn-hangup { padding: 7px 12px; font-size: 13px; }
 html.mobile #seg { display: none; }
 html.mobile body.m-screens #seg { display: flex; margin: 8px 12px 0; }
 html.mobile #messages { padding: 8px 10px; gap: 2px; }
@@ -303,7 +302,7 @@ html.mobile #m-cs-flip .m-ic { width: 22px; height: 22px; }
 
 /* ---------- звонок на телефоне: полоска как в Telegram ---------- */
 /* плитки звонка — на экране звонка, в чате они только занимали место */
-html.mobile #call-stage, html.mobile #btn-hangup { display: none !important; }
+html.mobile #call-stage { display: none !important; }
 html.mobile #voice-bar {
   display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 4px 6px 4px 14px; cursor: pointer;
   background: linear-gradient(90deg, #1f8f55, #23a559); border: 0; color: #fff;
