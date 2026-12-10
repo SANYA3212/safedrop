@@ -194,7 +194,7 @@
         </details>
 
         <details class="set-sec" id="sec-call">
-          <summary><span class="sec-arrow"></span>Звонки и звук</summary>
+          <summary><span class="sec-arrow"></span>Звонки</summary>
           <div class="card"><h3>Push-to-talk</h3>
               <label class="check" data-set-label="Push-to-talk"><input type="checkbox" id="set-ptt" /> Удерживать клавишу для разговора</label>
               <label data-set-label="Клавиша Push-to-talk"><span>Клавиша</span><button type="button" id="set-ptt-key">Пробел</button></label>
@@ -209,26 +209,11 @@
             <video id="cam-preview" muted playsinline></video>
             <div class="muted">Выбор сохраняется. Во время звонка камера переключается без разрыва соединения.</div>
           </div>
-          <div class="card"><h3>Экран звонка</h3>
-            <label data-set-label="Размер плитки"><span>Плитка участника</span><input id="call-tile-size" type="range" min="80" max="220" step="2" /><span class="val" id="call-tile-size-v"></span></label>
-            <label data-set-label="Размер аватара"><span>Аватар</span><input id="call-avatar-size" type="range" min="40" max="180" step="2" /><span class="val" id="call-avatar-size-v"></span></label>
-            <label class="check" data-set-label="Показывать имена"><input id="call-show-names" type="checkbox" /> Показывать имена</label>
-            <label data-set-label="Цвет индикатора речи"><span>Цвет индикатора речи</span><input id="call-ring-color" type="color" value="#23a559" /></label>
-            <label data-set-label="Толщина кольца"><span>Толщина кольца</span><input id="call-ring-width" type="range" min="0" max="8" /><span class="val" id="call-ring-width-v"></span></label>
-            <label data-set-label="Позиция участников"><span>Участники</span><select id="call-people-pos"><option value="bottom">Внизу, над кнопками</option><option value="center">По центру</option></select></label>
-            <label class="check" data-set-label="Кнопки в оверлее"><input id="call-show-controls" type="checkbox" /> Кнопки управления в оверлее</label>
-            <div class="muted" style="margin-top:4px">Цвета большого оверлея</div>
-            <label data-set-label="Фон оверлея"><span>Фон</span><select id="call-bg-mode"><option value="gradient">Градиент</option><option value="solid">Сплошной</option></select></label>
-            <label data-set-label="Цвет фона 1"><span>Цвет 1</span><input id="call-bg-from" type="color" value="#1b1230" /></label>
-            <label data-set-label="Цвет фона 2"><span>Цвет 2</span><input id="call-bg-to" type="color" value="#120d20" /></label>
-            <label data-set-label="Сплошной фон"><span>Сплошной фон</span><input id="call-bg-color" type="color" value="#1b1230" /></label>
-            <label data-set-label="Акцентный цвет звонка"><span>Акцент</span><input id="call-accent-color" type="color" value="#7c3aed" /></label>
-            <label data-set-label="Цвет текста звонка"><span>Текст</span><input id="call-text-color" type="color" value="#f2f3f5" /></label>
-            <label class="check" data-set-label="Логотип на фоне"><input id="call-show-logo" type="checkbox" /> Логотип на фоне</label>
-            <button id="btn-call-ui-reset">Сбросить</button>
-            <div class="muted">Применяется сразу и сохраняется в settings.json.</div>
-          </div>
-          <div class="card"><h3>Звук <span id="mic-state" class="mic-state">…</span></h3>
+        </details>
+
+        <details class="set-sec" id="sec-audio">
+          <summary><span class="sec-arrow"></span>Звук</summary>
+          <div class="card"><h3>Микрофон и динамики <span id="mic-state" class="mic-state">…</span></h3>
             <label data-set-label="Микрофон"><span>Микрофон</span><select id="mic-select"></select></label>
             <label data-set-label="Динамики"><span>Динамики</span><select id="spk-select"></select></label>
             <div class="row"><button id="btn-mic-test" data-set-label="Проверка микрофона">Проверка микрофона</button><button id="btn-mic-monitor" data-set-label="Слушать себя">Слушать себя</button><button id="btn-mic-req" data-set-label="Запросить доступ к микрофону" title="Запросить доступ">Запросить доступ</button><button id="btn-mic-win" title="Открыть параметры микрофона Windows" data-set-label="Настройки микрофона Windows">Настройки Windows</button></div>
@@ -237,10 +222,12 @@
             <div class="muted">Выход гейта (что реально уходит в звонок) <span id="gate-state">●</span></div>
             <div class="mic-meter"><div id="mic-level-out"></div></div>
             <label data-set-label="Громкость микрофона"><span>Громкость микрофона</span><input id="mic-vol" type="range" min="0" max="300" /><span class="val" id="mic-vol-v"></span></label>
-            <h3 style="margin-top:12px">Видео во время разговора</h3>
+          </div>
+          <div class="card"><h3>Видео во время разговора</h3>
             <label class="check" data-set-label="Приглушать видео, когда кто-то говорит"><input type="checkbox" id="set-duck" /> Приглушать видео, когда кто-то говорит</label>
             <label data-set-label="Громкость видео при разговоре"><span>Громкость при разговоре</span><input id="set-duck-level" type="range" min="0" max="90" step="5" /><span class="val" id="set-duck-level-v"></span></label>
-            <h3 style="margin-top:12px">Шумодав</h3>
+          </div>
+          <div class="card"><h3>Шумоподавление</h3>
             <label data-set-label="Алгоритм шумодава"><span>Алгоритм</span><select id="noise-engine"><option value="rnnoise">RNNoise — нейросетевой, локально</option><option value="webrtc">Встроенный шумодав WebRTC</option><option value="off">Выключен</option></select></label>
             <label data-set-label="Сила RNNoise"><span>Сила RNNoise</span><input id="noise-strength" type="range" min="0" max="100" /><span class="val" id="noise-strength-v"></span></label>
             <label data-set-label="Порог гейта"><span>Порог срабатывания</span><input id="gate-vol" type="range" min="0" max="60" /><span class="val" id="gate-vol-v"></span></label>
@@ -249,7 +236,25 @@
             <label data-set-label="Плавность гейта"><span>Плавность гейта</span><input id="noise-smooth" type="range" min="0" max="100" /><span class="val" id="noise-smooth-v"></span></label>
             <div class="muted">RNNoise обрабатывает микрофон локально. Алгоритм применяется к следующему звонку; сила фильтра меняется сразу.</div>
             <div class="muted">Порог задаёт уровень закрытия микрофона в паузах. Плавность регулирует скорость открытия и закрытия гейта.</div>
-            <h3 style="margin-top:12px">Гудок (у тебя пока не ответили)</h3>
+          </div>
+        </details>
+
+        <details class="set-sec" id="sec-notif">
+          <summary><span class="sec-arrow"></span>Звуки и уведомления</summary>
+          <div class="card"><h3>Звук сообщений</h3>
+            <div class="muted wrap" id="msg-name" data-set-label="Звук сообщений">Стандартный «динь-дон»</div>
+            <div class="row"><button id="btn-msg-pick" data-set-label="Выбрать звук сообщений">Выбрать…</button><button id="btn-msg-test">Слушать</button><button id="btn-msg-clear">Сброс</button></div>
+          </div>
+          <div class="card"><h3>Звук прихода файлов</h3>
+            <div class="muted wrap" id="snd-file-name" data-set-label="Звук прихода файлов">Стандартный перелив</div>
+            <div class="row"><button id="btn-snd-file-pick" data-set-label="Выбрать звук файлов">Выбрать…</button><button id="btn-snd-file-test">Слушать</button><button id="btn-snd-file-clear">Сброс</button></div>
+          </div>
+          <div class="card"><h3>Звук уведомлений</h3>
+            <div class="muted wrap" id="snd-notify-name" data-set-label="Звук уведомлений">Стандартный колокольчик</div>
+            <div class="muted" style="font-size:12px">Файл ждёт ответа, в группе идёт звонок</div>
+            <div class="row"><button id="btn-snd-notify-pick" data-set-label="Выбрать звук уведомлений">Выбрать…</button><button id="btn-snd-notify-test">Слушать</button><button id="btn-snd-notify-clear">Сброс</button></div>
+          </div>
+          <div class="card"><h3>Гудок (у тебя пока не ответили)</h3>
             <div class="muted wrap" id="ringback-name" data-set-label="Гудок исходящего звонка">Стандартный гудок</div>
             <div class="ring-melodies">
               <button class="ring-melody" data-ringback="default">Стандартный</button>
@@ -260,7 +265,8 @@
               <button class="ring-melody" data-ringback="custom">Своя…</button>
             </div>
             <div class="row"><button id="btn-ringback-test" data-set-label="Прослушать гудок">Слушать</button><button id="btn-ringback-clear">Сброс</button></div>
-            <h3 style="margin-top:12px">Рингтон входящего звонка</h3>
+          </div>
+          <div class="card"><h3>Рингтон входящего звонка</h3>
             <div class="muted wrap" id="incoming-ring-name" data-set-label="Рингтон входящего звонка">Стандартный</div>
             <div class="ring-melodies">
               <button class="ring-melody incoming-ring-melody" data-incoming-ring="default">Стандартный</button>
@@ -271,7 +277,8 @@
               <button id="btn-incoming-ring-pick">Выбрать свой…</button>
             </div>
             <div class="row"><button id="btn-incoming-ring-test" data-set-label="Прослушать рингтон">Слушать</button><button id="btn-incoming-ring-clear">Сбросить свой</button></div>
-            <h3 style="margin-top:12px">Звук ответа участника</h3>
+          </div>
+          <div class="card"><h3>Звук ответа участника</h3>
             <div class="muted wrap" id="call-join-sound-name" data-set-label="Звук ответа участника">Классика</div>
             <div class="ring-melodies">
               <button class="ring-melody" data-call-join="default">Стандартный</button>
@@ -282,7 +289,8 @@
               <button id="btn-call-join-pick">Свой…</button>
             </div>
             <div class="row"><button id="btn-call-join-test" data-set-label="Прослушать звук ответа">Слушать</button><button id="btn-call-join-clear">Сброс</button></div>
-            <h3 style="margin-top:12px">Звук выхода участника</h3>
+          </div>
+          <div class="card"><h3>Звук выхода участника</h3>
             <div class="muted wrap" id="call-leave-sound-name" data-set-label="Звук выхода участника">Стандартный</div>
             <div class="ring-melodies">
               <button class="ring-melody" data-call-leave="default">Стандартный</button>
@@ -293,7 +301,8 @@
               <button id="btn-call-leave-pick">Свой…</button>
             </div>
             <div class="row"><button id="btn-call-leave-test" data-set-label="Прослушать звук выхода">Слушать</button><button id="btn-call-leave-clear">Сброс</button></div>
-            <h3 style="margin-top:12px">Звук, когда кладёшь трубку</h3>
+          </div>
+          <div class="card"><h3>Звук, когда кладёшь трубку</h3>
             <div class="ring-melodies" data-set-label="Звук завершения звонка">
               <button class="ring-melody" data-call-end="soft">Мягкий</button>
               <button class="ring-melody" data-call-end="chime">Перелив</button>
@@ -301,21 +310,6 @@
               <button class="ring-melody" data-call-end="busy">Гудки</button>
               <button class="ring-melody" data-call-end="off">Без звука</button>
             </div>
-          </div>
-        </details>
-
-        <details class="set-sec" id="sec-notif">
-          <summary><span class="sec-arrow"></span>Звуки и уведомления</summary>
-          <div class="card"><h3>Звук сообщений</h3>
-            <div class="muted wrap" id="msg-name" data-set-label="Звук сообщений">Стандартный «динь-дон»</div>
-            <div class="row"><button id="btn-msg-pick" data-set-label="Выбрать звук сообщений">Выбрать…</button><button id="btn-msg-test">Слушать</button><button id="btn-msg-clear">Сброс</button></div>
-            <h3 style="margin-top:12px">Звук прихода файлов</h3>
-            <div class="muted wrap" id="snd-file-name" data-set-label="Звук прихода файлов">Стандартный перелив</div>
-            <div class="row"><button id="btn-snd-file-pick" data-set-label="Выбрать звук файлов">Выбрать…</button><button id="btn-snd-file-test">Слушать</button><button id="btn-snd-file-clear">Сброс</button></div>
-            <h3 style="margin-top:12px">Звук уведомлений</h3>
-            <div class="muted wrap" id="snd-notify-name" data-set-label="Звук уведомлений">Стандартный колокольчик</div>
-            <div class="muted" style="font-size:12px">Файл ждёт ответа, в группе идёт звонок</div>
-            <div class="row"><button id="btn-snd-notify-pick" data-set-label="Выбрать звук уведомлений">Выбрать…</button><button id="btn-snd-notify-test">Слушать</button><button id="btn-snd-notify-clear">Сброс</button></div>
           </div>
           <div class="card"><h3>Уведомления Windows</h3>
             <div class="row"><button id="btn-test-notify" data-set-label="Проверить уведомление"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M18,8a6,6,0,0,0-12,0c0,7-3,9-3,9H21s-3-2-3-9"/><path d="M13.73,21a2,2,0,0,1-3.46,0"/></svg> Проверить уведомление</button><button id="btn-notif-win" title="Открыть параметры уведомлений Windows" data-set-label="Параметры уведомлений Windows">Параметры Windows</button></div>
@@ -428,6 +422,28 @@
               <div class="theme-fields">
                 <label data-set-label="Цвет полей ввода поиска списков и текста"><span>Цвет полей</span><input id="th-input" type="color" value="#000000" /></label>
                 <label data-set-label="Плотность полей ввода"><span>Плотность полей</span><input id="th-input-opacity" type="range" min="0" max="100" /><span class="val" id="th-input-opacity-v"></span></label>
+              </div>
+            </details>
+            <details class="theme-group" id="theme-call">
+              <summary>Экран звонка</summary>
+              <div class="theme-fields">
+            <label data-set-label="Размер плитки"><span>Плитка участника</span><input id="call-tile-size" type="range" min="80" max="220" step="2" /><span class="val" id="call-tile-size-v"></span></label>
+            <label data-set-label="Размер аватара"><span>Аватар</span><input id="call-avatar-size" type="range" min="40" max="180" step="2" /><span class="val" id="call-avatar-size-v"></span></label>
+            <label class="check" data-set-label="Показывать имена"><input id="call-show-names" type="checkbox" /> Показывать имена</label>
+            <label data-set-label="Цвет индикатора речи"><span>Цвет индикатора речи</span><input id="call-ring-color" type="color" value="#23a559" /></label>
+            <label data-set-label="Толщина кольца"><span>Толщина кольца</span><input id="call-ring-width" type="range" min="0" max="8" /><span class="val" id="call-ring-width-v"></span></label>
+            <label data-set-label="Позиция участников"><span>Участники</span><select id="call-people-pos"><option value="bottom">Внизу, над кнопками</option><option value="center">По центру</option></select></label>
+            <label class="check" data-set-label="Кнопки в оверлее"><input id="call-show-controls" type="checkbox" /> Кнопки управления в оверлее</label>
+            <div class="muted" style="margin-top:4px">Цвета большого оверлея</div>
+            <label data-set-label="Фон оверлея"><span>Фон</span><select id="call-bg-mode"><option value="gradient">Градиент</option><option value="solid">Сплошной</option></select></label>
+            <label data-set-label="Цвет фона 1"><span>Цвет 1</span><input id="call-bg-from" type="color" value="#1b1230" /></label>
+            <label data-set-label="Цвет фона 2"><span>Цвет 2</span><input id="call-bg-to" type="color" value="#120d20" /></label>
+            <label data-set-label="Сплошной фон"><span>Сплошной фон</span><input id="call-bg-color" type="color" value="#1b1230" /></label>
+            <label data-set-label="Акцентный цвет звонка"><span>Акцент</span><input id="call-accent-color" type="color" value="#7c3aed" /></label>
+            <label data-set-label="Цвет текста звонка"><span>Текст</span><input id="call-text-color" type="color" value="#f2f3f5" /></label>
+            <label class="check" data-set-label="Логотип на фоне"><input id="call-show-logo" type="checkbox" /> Логотип на фоне</label>
+            <button id="btn-call-ui-reset">Сбросить</button>
+            <div class="muted">Применяется сразу и сохраняется в settings.json.</div>
               </div>
             </details>
             <details class="theme-group" id="theme-css">

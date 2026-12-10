@@ -5190,7 +5190,7 @@ function renderShareList() {
 const SET_NAV_GROUPS = [
   ["Пользователь", ["sec-profile"]],
   ["Связь", ["sec-server", "sec-net"]],
-  ["Приложение", ["sec-call", "sec-notif", "sec-chat", "sec-files", "sec-system"]],
+  ["Приложение", ["sec-call", "sec-audio", "sec-notif", "sec-chat", "sec-files", "sec-system"]],
   ["Оформление", ["sec-appearance"]],
   ["", ["sec-about"]],
 ];
@@ -5241,6 +5241,7 @@ function showSettingsSection(id) {
   if (isMobileUi()) return;
   const full = id !== "sec-appearance";
   document.body.classList.toggle("settings-full", full);
+  document.body.classList.toggle("settings-side", !full);
   const inp = $("#set-search");
   if (inp?.value) { inp.value = ""; restoreSettingsSearch(); }
   if (full) {
@@ -5273,7 +5274,7 @@ $("#btn-details").onclick = () => {
   if (open) previewCamera(); else stopCameraPreview();
   // настройки открываются на весь экран (оформление — в боковой панели)
   if (open && !isMobileUi()) showSettingsSection(setSection === "sec-appearance" ? "sec-profile" : setSection);
-  if (!open) document.body.classList.remove("settings-full");
+  if (!open) document.body.classList.remove("settings-full", "settings-side");
   // закрыли настройки — все разделы свёрнуты к следующему открытию
   if (!open) document.querySelectorAll("#details details[open]").forEach((d) => { d.open = false; });
 };
@@ -5857,7 +5858,7 @@ function collectTheme() {
     message_peer_color: themeColor("th-message-peer", old.message_peer_color), input_color: themeColor("th-input", old.input_color, "rgba(0,0,0,.35)"),
   };
 }
-document.querySelectorAll("#sec-appearance input[id^='th-'], #sec-appearance select, #th-css").forEach((el) => el.addEventListener("input", () => {
+document.querySelectorAll("#sec-appearance input[id^='th-'], #sec-appearance select:not([id^='call-']), #th-css").forEach((el) => el.addEventListener("input", () => {
   if (el.id === "th-bg-gradient-css") {
     const valid = CSS.supports("background-image", el.value);
     el.setCustomValidity(valid ? "" : "Нужно корректное выражение градиента");
@@ -6414,8 +6415,8 @@ const pr = $("#presets");
 PRESETS.forEach((p) => { const b = document.createElement("button"); b.textContent = p.name; b.onclick = async () => { settings.theme = normalizeTheme(p.theme); try { await invoke("save_settings", { settings }); loadAll(); } catch (e) { toast("" + e, true); } }; pr.appendChild(b); });
 
 // ---------- аккордеон настроек: 9 секций, состояние запоминается ----------
-const ACC_SECTION_IDS = ["sec-profile", "sec-net", "sec-call", "sec-notif", "sec-chat", "sec-files", "sec-appearance", "sec-system", "sec-about",
-  "theme-window", "theme-panels", "theme-text", "theme-buttons", "theme-accent", "theme-messages", "theme-inputs", "theme-css"];
+const ACC_SECTION_IDS = ["sec-profile", "sec-net", "sec-call", "sec-audio", "sec-notif", "sec-chat", "sec-files", "sec-appearance", "sec-system", "sec-about",
+  "theme-window", "theme-panels", "theme-text", "theme-buttons", "theme-accent", "theme-messages", "theme-inputs", "theme-call", "theme-css"];
 function sectionsOpenMap() { return (settings.sections_open && typeof settings.sections_open === "object") ? settings.sections_open : {}; }
 let accProgrammatic = false;
 function renderAccordionState() {

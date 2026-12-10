@@ -598,6 +598,18 @@ body.call-compact #vb-open { display: inline-grid; }
 #set-back-full { display: block; width: calc(100% - 24px); margin: 10px 12px 0; text-align: left; }
 body.settings-full #set-back-full { display: none; }
 body.settings-full #layout { grid-template-columns: 264px 1fr !important; }
+/* «Внешний вид и темы» в боковой панели — только он */
+body.settings-side :is(#peer-card, #rc-key, .settings-search) { display: none !important; }
+body.settings-side details.set-sec:not(#sec-appearance) { display: none; }
+/* полноэкранные настройки — всегда тёмные, независимо от темы: всё читается */
+body.settings-full #details {
+  --panel: #121419; --panel-in: #121419; --card: #1a1d25; --line: #2a2f3b; --text: #e9ecf2; --muted: #9ba3b4;
+  --input: #0e1014; --btn: #262b37; --btn-text: #e9ecf2; --hover: rgba(255,255,255,.06);
+  background: #121419 !important; backdrop-filter: none !important; color: #e9ecf2; border-color: #2a2f3b;
+}
+body.settings-full #details :is(input, select, textarea) { background: #0e1014; color: #e9ecf2; border-color: #2f3541; }
+body.settings-full #details button:not(.set-nav-item):not(.ring-melody.active):not(.primary) { background: #262b37; color: #e9ecf2; border-color: #333a48; }
+body.settings-full #details .card h3, body.settings-full #details details.set-sec > summary, body.settings-full #details label { color: #e9ecf2; }
 body.settings-full #details {
   position: fixed; z-index: 60; top: var(--set-top, 64px); left: 10px; right: 10px; bottom: 10px;
   display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
