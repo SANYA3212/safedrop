@@ -20,6 +20,10 @@ webrtc-util = { version = "0.17", default-features = false, features = ["conn", 
 async-trait = "0.1"
 ring = "0.17"
 
+[dev-dependencies]
+# проверка подписи TURN-запросов в тестах — той же библиотекой, что у клиентов
+stun = "0.17"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

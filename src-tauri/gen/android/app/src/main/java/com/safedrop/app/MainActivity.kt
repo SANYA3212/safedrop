@@ -25,7 +25,7 @@ class MainActivity : TauriActivity() {
 
     // реализованы в Rust (mobile.rs)
     @JvmStatic external fun nativeReopen()
-    @JvmStatic external fun nativeAnswer(ip: String)
+    @JvmStatic external fun nativeAnswer(ip: String, nonce: String)
     @JvmStatic external fun nativeDecline(ip: String)
     @JvmStatic external fun nativeQuit()
   }
@@ -89,16 +89,24 @@ class MainActivity : TauriActivity() {
   private fun handleCallIntent(intent: Intent?) {
     val ip = intent?.getStringExtra(CallNotifier.EXTRA_IP) ?: return
     val answer = intent.getBooleanExtra(CallNotifier.EXTRA_ANSWER, false)
+    val nonce = intent.getStringExtra(CallNotifier.EXTRA_NONCE) ?: ""
     intent.removeExtra(CallNotifier.EXTRA_IP)
     intent.removeExtra(CallNotifier.EXTRA_ANSWER)
+    intent.removeExtra(CallNotifier.EXTRA_NONCE)
+    // Звонок — только из своего уведомления: оно открывает окно через закрытый
+    // вход CallEntry (exported=false), до которого другим приложениям не
+    // достать. MainActivity с такими же extras открыть может кто угодно.
+    if (intent.component?.className != CallNotifier.ENTRY) return
+    // из недавних Android повторяет старый intent — того звонка давно нет
+    if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
     CallNotifier.cancel(this)
     if (Build.VERSION.SDK_INT >= 27) {
       setShowWhenLocked(true)
       setTurnScreenOn(true)
     }
     if (answer) {
-      // принять звонок; дальше — снять блокировку (отпечаток / код)
-      try { nativeAnswer(ip) } catch (e: Throwable) {}
+      // принять звонок (Rust сверит ключ звонка); дальше — снять блокировку (отпечаток / код)
+      try { nativeAnswer(ip, nonce) } catch (e: Throwable) {}
       if (Build.VERSION.SDK_INT >= 26) {
         getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, null)
       }

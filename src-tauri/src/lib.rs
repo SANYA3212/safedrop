@@ -1336,7 +1336,8 @@ async fn send_update(
         let s = state.settings.lock().await;
         (s.tcp_port, s.device_name.clone())
     };
-    let id = quic::send_file_dual(&app, peer_ip, port, send_path, device, "update".into(), false, ver.clone(), signed.sig).await?;
+    // получатель теперь спрашивает, принять ли установщик: ждём его ответа
+    let id = quic::send_file_dual(&app, peer_ip, port, send_path, device, "update".into(), true, ver.clone(), signed.sig).await?;
     Ok(format!("{id}:{ver}"))
 }
 
@@ -1382,17 +1383,26 @@ async fn apply_update(state: tauri::State<'_, AppState>, path: String, version: 
     // перед запуском — ещё раз подпись: файл на диске могли подменить после приёма.
     // Версия — из подписи, а не из того, что прислал отправитель.
     let _ = version;
-    let version = updsig::verify_file(std::path::Path::new(&path)).map_err(|e| format!("обновление не установлено: {e}"))?;
+    let signed = updsig::load_signed(std::path::Path::new(&path)).map_err(|e| format!("обновление не установлено: {e}"))?;
+    let version = signed.version.clone();
     if transfer::cmp_ver(&version, &app_version()) == std::cmp::Ordering::Less {
         return Err(format!("это старая версия ({version}) — откат не ставим"));
     }
     if cfg!(not(windows)) {
         return Err("Обновление через SafeDrop работает только в Windows — поставь новую версию пакетом".into());
     }
+    // Запускаем не присланный файл, а свою копию именно проверенных байтов под
+    // своим именем: имя приходит из сети, а файл после проверки можно подменить.
+    let run_dir = std::env::temp_dir().join(format!("safedrop-run-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
+    let run_path = run_dir.join("SafeDrop-setup.exe");
+    std::fs::write(&run_path, &signed.data).map_err(|e| e.to_string())?;
+    drop(signed);
+    let path = run_path.to_string_lossy().to_string();
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().map(|p| p.to_path_buf()).ok_or("no exe dir")?;
-    let script_path = std::env::temp_dir().join("safedrop-update.ps1");
-    let quote_ps = |value: &str| format!("'{}'", value.replace('\'', "''"));
+    // скрипт — рядом с копией установщика, в своей папке со случайным именем
+    let script_path = run_dir.join("safedrop-update.ps1");
     let script = format!(r#"
 $ErrorActionPreference = 'Stop'
 $installer = {installer}
@@ -1430,7 +1440,8 @@ try {{
 }} catch {{
   Write-Log "UPDATE ERROR: $($_.Exception.Message)"
 }} finally {{
-  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+  # своя временная папка: копия установщика и этот скрипт
+  Remove-Item -LiteralPath (Split-Path -Parent $PSCommandPath) -Recurse -Force -ErrorAction SilentlyContinue
 }}
 "#,
         installer = quote_ps(&path),
@@ -2025,10 +2036,20 @@ async fn set_ctx_menu(
 #[cfg(windows)]
 const MENU_PACKAGE: &str = "SafeDrop.ExplorerMenu";
 
-/// Строка для PowerShell в одинарных кавычках.
-#[cfg(windows)]
+/// Строка для PowerShell в одинарных кавычках. PowerShell считает одинарной
+/// кавычкой не только `'`, но и типографские ‘ ’ ‚ ‛ — их тоже удваиваем,
+/// иначе имя файла вроде `a’; calc; ’.exe` закрывает строку и выполняется.
 fn quote_ps(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+    let mut s = String::with_capacity(value.len() + 2);
+    s.push('\'');
+    for c in value.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            s.push(c);
+        }
+        s.push(c);
+    }
+    s.push('\'');
+    s
 }
 
 /// Пакет ссылается на DLL по постоянному имени shell\safedrop-shell.dll; держим там
@@ -2100,6 +2121,9 @@ mod ps_tests {
         assert_eq!(super::run_ps("$x = 1", false, &log), Ok("OK".to_string()));
         assert_eq!(super::run_ps("throw 'нет пакета'", false, &log), Err("нет пакета".to_string()));
         assert_eq!(super::quote_ps("C:\\Папка O'Neil"), "'C:\\Папка O''Neil'");
+        // типографская кавычка не закрывает строку: значение доходит целиком
+        let evil = "C:\\x\\a\u{2019}; throw 'injected'; \u{2019}.exe";
+        assert_eq!(super::run_ps(&format!("$v = {}; if ($v -ne [string]::Concat('C:\\x\\a', [char]0x2019, '; throw ''injected''; ', [char]0x2019, '.exe')) {{ throw 'bad' }}", super::quote_ps(evil)), false, &log), Ok("OK".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -2708,7 +2732,7 @@ async fn get_call_history(state: tauri::State<'_, AppState>) -> Result<Vec<CallR
 #[tauri::command]
 async fn clear_call_history(state: tauri::State<'_, AppState>) -> Result<(), String> {
     state.call_history.lock().await.clear();
-    std::fs::write(state.call_history_path(), "[]").map_err(|e| e.to_string())
+    settings::write_atomic(&state.call_history_path(), "[]").map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2724,7 +2748,7 @@ async fn add_call_record(state: tauri::State<'_, AppState>, mut record: CallReco
     let extra = history.len().saturating_sub(300);
     history.drain(..extra);
     let data = serde_json::to_vec_pretty(&*history).map_err(|e| e.to_string())?;
-    std::fs::write(state.call_history_path(), data).map_err(|e| e.to_string())
+    settings::write_atomic(&state.call_history_path(), data).map_err(|e| e.to_string())
 }
 
 /// Clear transfer history (sent files list).
@@ -2931,6 +2955,14 @@ pub fn run() {
     // один компьютер под несколькими адресами (LAN, Radmin, сервер) — один
     // контакт и один чат: склеить дубли, накопленные старыми версиями
     ident::merge_at_start(&st);
+    // для восстановления истории из чужих копий (signal::restore_allowed)
+    {
+        let empty = st.chats.try_lock().map(|c| c.values().all(|r| r.is_empty())).unwrap_or(false);
+        let known = st.peers.try_lock()
+            .map(|p| p.values().flat_map(|x| std::iter::once(x.ip.clone()).chain(x.ips.iter().cloned())).collect())
+            .unwrap_or_default();
+        signal::note_startup(empty, known);
+    }
     {
         let sync = st.group_sync.try_lock().map(|s| s.clone()).unwrap_or_default();
         let local_ips: std::collections::HashSet<String> = discovery::my_ips().into_iter().collect();
@@ -2987,7 +3019,10 @@ pub fn run() {
         // microphone is core feature: grant it outright so an accidental
         // "deny" can never silently break calls (no prompt at all)
         .on_permission_request(|_w, kind| match kind {
-            PermissionKind::Microphone => PermissionResponse::Allow,
+            // микрофон без запроса — только окну SafeDrop; сайту во встроенном
+            // браузере (его может открыть собеседник через совместный просмотр) — нет
+            PermissionKind::Microphone if _w.label() == "main" => PermissionResponse::Allow,
+            PermissionKind::Microphone => PermissionResponse::Deny,
             // WebKitGTK не показывает своего запроса, как WebView2, и без ответа
             // отказывает: камеру и экран для звонков разрешаем только окну SafeDrop
             #[cfg(target_os = "linux")]

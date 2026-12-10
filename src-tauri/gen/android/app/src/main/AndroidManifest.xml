@@ -48,6 +48,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Закрытый вход в окно для уведомления о звонке (CallNotifier): только
+             так окно встаёт поверх блокировки и принимает звонок. exported=false —
+             другие приложения его не откроют, а MainActivity без него звонок
+             не принимает. -->
+        <activity-alias
+            android:name=".CallEntry"
+            android:targetActivity=".MainActivity"
+            android:exported="false" />
+
         <service
           android:name=".KeepAliveService"
           android:process=":watch"

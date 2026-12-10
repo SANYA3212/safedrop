@@ -24,6 +24,7 @@ import java.net.Socket
 import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -134,9 +135,35 @@ class RingWatcher(private val ctx: Context) {
     private const val READ_TIMEOUT_MS = 200_000
     private const val PING_MS = 25_000L
 
+    /** Ключ звонка из уведомления сторожа: его сверяет mobile.rs (watch_token_ok). */
+    private const val RING_TOKEN = "call-ring.json"
+
     /** Отказ от звонка из уведомления (CallActionReceiver). */
     @JvmStatic
     fun decline(ip: String): Boolean = current?.send(JSONObject().put("t", "ring").put("to", ip.removePrefix("sd-")).put("state", "decline")) ?: false
+
+    /** Звонок кончился — его ключ больше не нужен. */
+    @JvmStatic
+    fun forgetToken(ctx: Context) {
+      try { File(ctx.filesDir, RING_TOKEN).delete() } catch (e: Exception) {}
+    }
+
+    /**
+     * Одноразовый ключ звонка для «Ответить». Сам SafeDrop закрыт и звонка не
+     * видел, поэтому ключ лежит в закрытой папке приложения (не в тех, что
+     * открыты через FileProvider): «Ответить» запустит SafeDrop, и mobile.rs
+     * примет звонок, только если ключ из уведомления совпадёт с этим.
+     */
+    fun newToken(ctx: Context, ip: String): String {
+      val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+      val nonce = bytes.joinToString("") { "%02x".format(it) }
+      try {
+        val tmp = File(ctx.filesDir, "$RING_TOKEN.tmp")
+        tmp.writeText(JSONObject().put("ip", ip).put("nonce", nonce).put("at", System.currentTimeMillis()).toString())
+        if (!tmp.renameTo(File(ctx.filesDir, RING_TOKEN))) tmp.delete()
+      } catch (e: Exception) {}
+      return nonce
+    }
 
     /** Процесс самого SafeDrop на экране — тогда звонит он сам. */
     fun mainOnScreen(ctx: Context): Boolean {
@@ -173,6 +200,9 @@ class RingWatcher(private val ctx: Context) {
 
   fun stop() {
     running = false
+    // отложенный показ звонка не должен сработать после выключения
+    pendingRing?.let { ringHandler.removeCallbacks(it) }
+    pendingRing = null
     if (current === this) current = null
     try { out?.close() } catch (e: Exception) {}
     thread?.interrupt()
@@ -220,6 +250,12 @@ class RingWatcher(private val ctx: Context) {
   }
 
   private fun session() {
+    // сервер говорит только TLS 1.3, а он в Android есть с 10 (API 29): на
+    // старых телефонах сторож не подключится — не пытаться каждые секунды
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      Thread.sleep(1_800_000)
+      return
+    }
     val dir = ctx.filesDir
     val conf = try { JSONObject(File(dir, "server.json").readText()) } catch (e: Exception) { null }
     val certFile = File(dir, "quic_cert.der")
@@ -258,8 +294,8 @@ class RingWatcher(private val ctx: Context) {
       try {
         val r = BufferedReader(InputStreamReader(s.inputStream, Charsets.UTF_8))
         while (running) {
-          val line = r.readLine() ?: break
-          if (line.length > 64 * 1024) continue
+          // строка без конца не должна съесть память сторожа
+          val line = readLineLimited(r, 64 * 1024) ?: break
           val m = try { JSONObject(line) } catch (e: Exception) { continue }
           when (m.optString("t")) {
             "deny" -> { Thread.sleep(600_000); return }
@@ -273,25 +309,78 @@ class RingWatcher(private val ctx: Context) {
     }
   }
 
+  /** Строка до перевода строки, не длиннее `max` символов (длиннее — обрыв соединения). */
+  private fun readLineLimited(r: java.io.Reader, max: Int): String? {
+    val out = StringBuilder()
+    while (true) {
+      val c = r.read()
+      if (c == -1) return if (out.isEmpty()) null else out.toString()
+      if (c == '\n'.code) return out.toString().removeSuffix("\r")
+      if (out.length >= max) throw java.io.IOException("control line too long")
+      out.append(c.toChar())
+    }
+  }
+
+  /** Имя контакта `sd-<ID>` из peers.json; null — не контакт. */
+  private fun contactName(ip: String): String? {
+    // SafeDrop мог как раз переписывать файл: одна повторная попытка
+    var list: org.json.JSONArray? = null
+    for (attempt in 0 until 2) {
+      try { list = org.json.JSONArray(File(ctx.filesDir, "peers.json").readText()); break } catch (e: Exception) {
+        if (attempt == 0) try { Thread.sleep(150) } catch (ie: InterruptedException) { return null }
+      }
+    }
+    if (list == null) return null
+    for (i in 0 until list.length()) {
+      val p = list.optJSONObject(i) ?: continue
+      val ips = p.optJSONArray("ips")
+      var match = p.optString("ip") == ip
+      if (!match && ips != null) for (j in 0 until ips.length()) if (ips.optString(j) == ip) { match = true; break }
+      if (match) return p.optString("name").ifBlank { p.optString("nickname") }
+    }
+    return null
+  }
+
+  private val ringHandler = android.os.Handler(android.os.Looper.getMainLooper())
+  @Volatile private var pendingRing: Runnable? = null
+
   private fun onRing(from: String, name: String, state: String) {
     if (from.length != 64 || !from.all { it in '0'..'9' || it in 'a'..'f' }) return
     val ip = "sd-$from"
-    val who = name.filter { !it.isISOControl() }.take(64).ifBlank { "SafeDrop" }
+    // звонок на весь экран — только от своего контакта: «ring» может прислать
+    // любой пользователь сервера, а имя в нём задаёт сервер
+    val known = contactName(ip) ?: return
+    val who = known.ifBlank { name }.filter { !it.isISOControl() }.take(64).ifBlank { "SafeDrop" }
     when (state) {
       "" -> {
         ringingFrom = from
         ringingName = who
         // сам SafeDrop жив и звонок получил — звонит он; сторож — только если
         // его нет (смахнули, система закрыла): ждём, успел ли он показать звонок
-        Thread {
-          try { Thread.sleep(2_500) } catch (e: InterruptedException) { return@Thread }
-          if (ringingFrom != from || mainOnScreen(ctx) || callShown(ctx)) return@Thread
-          CallNotifier.show(ctx, ip, who, "Входящий звонок")
-        }.start()
+        // одна отложенная проверка на звонок: повторные ring её заменяют,
+        // а не плодят по потоку на кадр
+        pendingRing?.let { ringHandler.removeCallbacks(it) }
+        val task = Runnable {
+          if (ringingFrom != from || mainOnScreen(ctx) || callShown(ctx)) return@Runnable
+          CallNotifier.show(ctx, ip, newToken(ctx, ip), who, "Входящий звонок")
+        }
+        pendingRing = task
+        ringHandler.postDelayed(task, 2_500)
       }
       "stop" -> if (ringingFrom == from) {
+        pendingRing?.let { ringHandler.removeCallbacks(it) }
+        pendingRing = null
         ringingFrom = ""
+        forgetToken(ctx)
         CallNotifier.missed(ctx, "Пропущенный звонок", ringingName)
+      }
+      // звонок отклонили на другом своём устройстве — перестать звонить
+      "decline" -> if (ringingFrom == from) {
+        pendingRing?.let { ringHandler.removeCallbacks(it) }
+        pendingRing = null
+        ringingFrom = ""
+        forgetToken(ctx)
+        CallNotifier.cancel(ctx)
       }
     }
   }

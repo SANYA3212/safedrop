@@ -2323,6 +2323,16 @@ async function answerIncomingFileOffer(accepted) {
   catch (e) { toast(`Не удалось ответить отправителю: ${e}`, true); }
   showNextIncomingFileOffer();
 }
+// отправитель не дождался ответа: убрать это предложение из окна и очереди
+function expireIncomingFileOffer(id) {
+  const i = incomingFileOffers.findIndex((o) => o.id === id);
+  if (i >= 0) incomingFileOffers.splice(i, 1);
+  if (activeIncomingFileOffer?.id === id) {
+    activeIncomingFileOffer = null;
+    $("#incoming-file-modal").classList.add("hidden");
+    showNextIncomingFileOffer();
+  }
+}
 $("#incoming-file-accept").onclick = () => answerIncomingFileOffer(true);
 $("#incoming-file-reject").onclick = () => answerIncomingFileOffer(false);
 $("#incoming-file-modal").addEventListener("click", (e) => { if (e.target.id === "incoming-file-modal") answerIncomingFileOffer(false); });
@@ -6724,6 +6734,8 @@ try {
       delete chats[from]; delete chats[to];
       if (selectedIp === from) selectedIp = to;
       if (selectedIp === to) reload = true;
+      // показы экрана этого контакта: стоп теперь придёт с нового адреса
+      for (const v of Object.values(views)) if (v.ip === from) v.ip = to;
     }
     if (reload && !selGroup) {
       try { chats[selectedIp] = await invoke("get_chat", { peerIp: selectedIp }); chats[selectedIp].forEach((m) => seenIds.add(m.id)); } catch { chats[selectedIp] = []; }
@@ -6807,6 +6819,7 @@ try {
   });
   await listen("safedrop-transfers", () => refreshTransfers());
   await listen("safedrop-file-offer", (e) => { incomingFileOffers.push(e.payload); showNextIncomingFileOffer(); playNotifySound(); pingHidden(); });
+  await listen("safedrop-file-offer-expired", (e) => expireIncomingFileOffer(e.payload?.id));
   await listen("safedrop-received", (e) => {
     if (e.payload?.kind === "chat-media") { refreshChatMedia(e.payload.filename); refreshTransfers(); return; }
     toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M20,11H7.83l5.59-5.59L12,4l-8,8,8,8,1.41-1.41L7.83,13H20Z'/></svg> Получен файл: ${e.payload.filename}`); playFileSound(); pingHidden(); refreshTransfers();
@@ -7016,7 +7029,9 @@ try {
       else { renderStages(); renderShareList(); renderCallStage(); updateBusy(); }
       return;
     }
-    if (views[t.share_id]) { closeView(t.share_id); renderCallStage(); toast("Демонстрация завершена"); }
+    if (t.request) return;
+    // закрыть показ может только тот, кто его ведёт (share_id видят все зрители)
+    if (views[t.share_id] && views[t.share_id].ip === t.ip) { closeView(t.share_id); renderCallStage(); toast("Демонстрация завершена"); }
   });
 } catch {}
 

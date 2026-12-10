@@ -287,6 +287,11 @@ button.big { font-size: 15px; padding: 12px 26px; border-radius: 14px; }
 .grid2 button { padding: 10px !important; border-radius: 12px !important; font-weight: 700; }
 .grid4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; margin-top: 8px; }
 .me-edit { display: flex; gap: 12px; align-items: center; }
+/* профиль на весь экран: ник и кнопки обычного размера, не растянуты */
+body.settings-full #sec-profile .me-edit .grow { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; flex: 1; }
+body.settings-full #sec-profile #set-nick { width: 100%; max-width: 360px; }
+body.settings-full #sec-profile #btn-avatar-pick { width: auto; padding: 8px 16px; border-radius: 8px; }
+body.settings-full #sec-profile #btn-profile-save { width: auto; display: inline-block; margin-top: 16px; padding: 10px 22px; border-radius: 10px; }
 .grow { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 label { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: 13px; }
 label.check { cursor: pointer; }

@@ -256,10 +256,12 @@ async function askNotifications() {
 // окно можно закрыть, а звонок придёт уведомлением на весь экран. Звонок,
 // пришедший без страницы, она забирает при открытии (m_replay_call).
 function answerWhenReady(ip) {
+  // только звонок того, на чьё уведомление нажали: без адреса — не отвечать
+  if (typeof ip !== "string" || !ip) return;
   let n = 0;
   const t = setInterval(() => {
     const cur = app?.pendingIp?.() || "";
-    if (cur && (!ip || cur === ip)) { clearInterval(t); $("#cm-accept")?.click(); }
+    if (cur === ip) { clearInterval(t); $("#cm-accept")?.click(); }
     else if (++n > 300) clearInterval(t); // SafeDrop мог только запускаться: ждём звонок до 45 с
   }, 150);
 }
@@ -271,7 +273,7 @@ async function registerBackgroundCalls(st) {
   const ring = () => { if (!document.hidden) app?.ringIfPending?.(); };
   document.addEventListener("visibilitychange", ring);
   window.addEventListener("focus", ring);
-  try { if (await invoke("m_replay_call")) answerWhenReady(""); } catch {}
+  try { const ip = await invoke("m_replay_call"); if (ip) answerWhenReady(ip); } catch {}
   ring();
 }
 function batteryCard() {

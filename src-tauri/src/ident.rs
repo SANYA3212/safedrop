@@ -454,7 +454,7 @@ fn chat_weight(chats: &HashMap<String, Vec<ChatMsg>>) -> impl Fn(&str) -> usize 
 
 fn save_calls(state: &AppState, calls: &[CallRecord]) {
     if let Ok(data) = serde_json::to_vec_pretty(calls) {
-        let _ = std::fs::write(state.call_history_path(), data);
+        let _ = crate::settings::write_atomic(&state.call_history_path(), data);
     }
 }
 
