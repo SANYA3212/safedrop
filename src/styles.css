@@ -338,9 +338,18 @@ html.os-linux:not(.electron) select { -webkit-appearance: none; appearance: none
 
 /* inline SVG icons */
 .ic { width: 1em; height: 1em; fill: currentColor; flex-shrink: 0; }
-/* контурные иконки (src/ui-icons.js): линия потолще, чтобы читались в 16–21 px */
-svg.ui g, svg.ui path { stroke-width: 1.35; }
-#brand-mode svg.ui { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; }
+/* контурные иконки (src/ui-icons.js): в полтора раза крупнее прежних и жирнее */
+svg.ui g, svg.ui path { stroke-width: 1.9; }
+svg.ic.ui { width: 1.5em; height: 1.5em; }
+button svg.ic.ui { vertical-align: -6px; }
+.vb-btns button svg.ui { width: 26px; height: 26px; }
+.cs-btn svg.ui { width: 30px; height: 30px; }
+.cs-search svg.ui { width: 20px; height: 20px; }
+.cs-person .cs-mic svg.ui { width: 24px; height: 24px; }
+#brand-mode svg.ui { width: 16px; height: 16px; vertical-align: -3px; margin-right: 3px; }
+.cs-icon-btn { width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: #b5bac1; display: grid; place-items: center; cursor: pointer; }
+.cs-icon-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
+.cs-icon-btn svg { width: 24px; height: 24px; fill: currentColor; }
 button .ic { vertical-align: -2px; }
 
 .ring-melodies { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
@@ -437,6 +446,8 @@ button .ic { vertical-align: -2px; }
 body.cs-side-chat #call-screen { right: 50%; border-right: 1px solid rgba(255,255,255,.1); }
 body.cs-side-chat #layout { grid-template-columns: 1fr !important; margin-left: calc(50% + 4px); }
 body.cs-side-chat #contacts, body.cs-side-chat #details { display: none; }
+/* справа — только переписка: без шапки, плиток звонка, полосы и вкладок */
+body.cs-side-chat :is(#conv-head, #call-stage, #voice-bar, #seg) { display: none !important; }
 body.cs-side-chat .cs-search { width: 150px; }
 #cs-chat.on { background: var(--cs-accent); color: #fff; }
 body.call-screen { overflow: hidden; }
