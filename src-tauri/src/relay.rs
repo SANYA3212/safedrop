@@ -123,6 +123,9 @@ fn lock() -> std::sync::MutexGuard<'static, Shared> {
 }
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Сервер указан в настройках (даже если сейчас недоступен): по нему свой адрес
+/// `sd-…` в группах остаётся своим и не «мигает» вместе со связью.
+static CONFIGURED: AtomicBool = AtomicBool::new(false);
 
 /// Разбудить цикл подключения (сменились настройки).
 fn kick() -> &'static Notify {
@@ -158,9 +161,9 @@ pub fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
 }
 
-/// Свой адрес в режиме сервера (по нему себя узнают в группах).
+/// Свой адрес через сервер (по нему себя узнают в группах), пока сервер указан.
 pub fn my_addr() -> Option<String> {
-    if !active() {
+    if !CONFIGURED.load(Ordering::Relaxed) {
         return None;
     }
     let fp = crate::tls::my_fp();
@@ -419,6 +422,7 @@ pub(crate) fn conf() -> ServerConf {
 /// Записать настройки сервера целиком (новое устройство вошло по коду).
 pub(crate) fn set_conf(app: &AppHandle, conf: ServerConf) {
     ACTIVE.store(false, Ordering::Relaxed); // станет true, когда сервер ответит
+    CONFIGURED.store(conf.mode == MODE_SERVER, Ordering::Relaxed);
     {
         let mut g = lock();
         g.conf = conf;
@@ -492,6 +496,7 @@ pub fn init(app_dir: &Path) {
         .and_then(|s| serde_json::from_str::<ServerConf>(&s).ok())
         .unwrap_or_default();
     ACTIVE.store(false, Ordering::Relaxed);
+    CONFIGURED.store(conf.mode == MODE_SERVER, Ordering::Relaxed);
     let fresh_dev = conf.dev.is_empty() || !proto::valid_dev(&conf.dev);
     if fresh_dev {
         conf.dev = new_dev();
@@ -579,6 +584,7 @@ pub fn configure(app: &AppHandle, mode: &str, addr: &str, pass: &str) -> Result<
         save(&g);
     }
     ACTIVE.store(false, Ordering::Relaxed); // до ответа сервера — напрямую
+    CONFIGURED.store(mode == MODE_SERVER, Ordering::Relaxed);
     kick().notify_waiters();
     emit_status(app);
     Ok(status())
@@ -605,6 +611,7 @@ pub fn trust_key(app: &AppHandle, expected: &str) -> Result<(), String> {
 /// «Сбросить всё»: забыть сервер.
 pub fn reset() {
     ACTIVE.store(false, Ordering::Relaxed);
+    CONFIGURED.store(false, Ordering::Relaxed);
     let mut g = lock();
     g.conf = ServerConf::default();
     g.pending_fp.clear();
@@ -847,6 +854,7 @@ async fn session(
     let (host, port) = split_addr(&conf.addr)?;
     // причина прошлой неудачи остаётся видна, пока идёт новая попытка
     lock().state = "connecting".into();
+    ACTIVE.store(false, Ordering::Relaxed);
     emit_status(app);
     let sock = tokio::select! {
         r = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host.as_str(), port))) => r
@@ -1071,6 +1079,7 @@ async fn session(
         g.peer_rtt.clear();
         g.rtts_known = false;
         g.state = "off".into();
+        ACTIVE.store(false, Ordering::Relaxed);
         had_pair
     };
     // сервер забыл код вместе с соединением

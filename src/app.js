@@ -6166,6 +6166,17 @@ $("#btn-mic-req").onclick = requestMic;
 // ---------- аудио в чате ----------
 const AUDIO_EXT = /\.(mp3|wav|ogg|m4a|flac)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
+// Голосовое/видео догрузилось после сообщения: пересобрать его строку, чтобы
+// плеер открыл уже лежащий на диске файл.
+function refreshChatMedia(name) {
+  if (!name) return;
+  let hit = false;
+  document.querySelectorAll("#messages .msgrow[data-mid]").forEach((row) => {
+    const a = row._sdRow?.audio;
+    if (a && fileName(a) === name) { pauseMediaIn(row); row.remove(); hit = true; }
+  });
+  if (hit) renderChat({ preserveScroll: true });
+}
 // Аудио в чат: сначала сам файл (под уникальным именем — у получателя может
 // лежать другой файл с тем же), потом сообщение. Адресат фиксируется в начале:
 // переключение чата во время передачи не уводит сообщение другому.
@@ -6187,24 +6198,8 @@ async function sendAudioToChat(path, opts = {}) {
   // сохраняется со статусом «отправлено», и Rust (flush_pending_for_peer) пришлёт
   // сначала файл, потом сообщение, когда друг появится. Как с обычным текстом.
   const offline = !group && !peers.find((p) => p.ip === peerIp)?.online;
-  let ok = 0, queued = false;
-  if (offline) queued = true;
-  else {
-    toast(`Отправка: ${what} ${fileName(audio)}…`);
-    for (const t of targets) {
-      try { await invoke("send_file", { peerIp: t, filePath: audio }); ok++; }
-      catch (e) { if (group) toast("Не отправлено: " + e, true); else queued = true; }
-    }
-  }
-  if (queued) {
-    const who = peers.find((p) => p.ip === peerIp);
-    toast(`${who ? dispName(who) : "Собеседник"} сейчас не на связи — ${what} уйдёт, когда он появится`);
-  }
-  if (!ok && !queued) {
-    // копию никому не отдали — не копить её
-    if (audio !== path) invoke("discard_staged_audio", { path: audio }).catch(() => {});
-    return null;
-  }
+  // Сообщение — сразу (у собеседника оно появится, файл догрузится следом),
+  // файл — всем получателям параллельно и без вопроса «принять?» (chat-media).
   const images = opts.images || [];
   const payload = { text: caption, image: images[0] || "", images, audio };
   if (opts.replyTo) payload.replyTo = opts.replyTo;
@@ -6214,6 +6209,16 @@ async function sendAudioToChat(path, opts = {}) {
   if (fromInput && $("#chat-input") && $("#chat-input").value.trim() === caption) $("#chat-input").value = "";
   if (m.peer === curKey() && pushMsg(m)) renderChat();
   stopTypingLocal();
+  if (offline) {
+    // Rust (flush_pending_for_peer) пришлёт файл, когда друг появится
+    const who = peers.find((p) => p.ip === peerIp);
+    toast(`${who ? dispName(who) : "Собеседник"} сейчас не на связи — ${what} уйдёт, когда он появится`);
+    return m;
+  }
+  void Promise.allSettled(targets.map((t) => invoke("send_chat_media", { peerIp: t, filePath: audio }))).then((res) => {
+    const failed = res.filter((r) => r.status === "rejected");
+    if (failed.length && group) toast(`${what}: не дошло до ${failed.length} из ${targets.length}`, true);
+  });
   return m;
 }
 function dropOnChat(pos) {
@@ -6655,7 +6660,10 @@ try {
   });
   await listen("safedrop-transfers", () => refreshTransfers());
   await listen("safedrop-file-offer", (e) => { incomingFileOffers.push(e.payload); showNextIncomingFileOffer(); playNotifySound(); pingHidden(); });
-  await listen("safedrop-received", (e) => { toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M20,11H7.83l5.59-5.59L12,4l-8,8,8,8,1.41-1.41L7.83,13H20Z'/></svg> Получен файл: ${e.payload.filename}`); playFileSound(); pingHidden(); refreshTransfers(); });
+  await listen("safedrop-received", (e) => {
+    if (e.payload?.kind === "chat-media") { refreshChatMedia(e.payload.filename); refreshTransfers(); return; }
+    toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M20,11H7.83l5.59-5.59L12,4l-8,8,8,8,1.41-1.41L7.83,13H20Z'/></svg> Получен файл: ${e.payload.filename}`); playFileSound(); pingHidden(); refreshTransfers();
+  });
   await listen("safedrop-cancelled", (e) => { toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M6,6H18V18H6Z'/></svg> Отменено: ${e.payload.filename} (хвост удалён)`); refreshTransfers(); });
   await listen("safedrop-call-offer", async (e) => {
     const { ip, sdp, from, group } = e.payload;

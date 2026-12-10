@@ -14,7 +14,7 @@ pub(crate) struct Offer {
     pub(crate) id: String,
     pub(crate) from: String,
     #[serde(default)]
-    pub(crate) kind: String, // "file" | "update"
+    pub(crate) kind: String, // "file" | "update" | "chat-media" (голосовое/видео из чата, с 0.3.46)
     #[serde(default)]
     pub(crate) confirm: bool,
     #[serde(default)]
@@ -336,6 +336,12 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
     if offer.kind == "update" || should_auto_accept(auto_trusted, trusted, offer.size, limit_mb) {
         return true;
     }
+    // Голосовое или видео из чата от знакомого контакта: файл — часть сообщения,
+    // спрашивать «принять?» не нужно (иначе голосовое можно «не принять»).
+    if offer.kind == "chat-media" && chat_media_ok(&offer.name, offer.size)
+        && state.peers.lock().await.contains_key(peer_ip) {
+        return true;
+    }
 
     let (tx, rx) = tokio::sync::oneshot::channel();
     state.incoming_file_requests.lock().await.insert(offer.id.clone(), tx);
@@ -351,6 +357,13 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
     let response = tokio::time::timeout(std::time::Duration::from_secs(120), rx).await;
     state.incoming_file_requests.lock().await.remove(&offer.id);
     matches!(response, Ok(Ok(true)))
+}
+
+/// Файл из чата: аудио или видео и не больше 2 ГБ (видео бывают большими).
+fn chat_media_ok(name: &str, size: u64) -> bool {
+    const MAX: u64 = 2 * 1024 * 1024 * 1024;
+    let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    size <= MAX && matches!(ext.as_str(), "mp3" | "wav" | "ogg" | "m4a" | "flac" | "webm" | "mp4" | "m4v" | "mov" | "mkv")
 }
 
 /// Shared receive path for TCP and QUIC transports.
@@ -573,9 +586,12 @@ pub(crate) async fn receive_stream(
     }
     let _ = app.emit("safedrop-received", serde_json::json!({
         "filename": safe_name, "path": final_path.to_string_lossy(),
-        "size": done, "peer": peer_ip, "sha256": hash,
+        "size": done, "peer": peer_ip, "sha256": hash, "kind": offer.kind,
     }));
-    crate::signal::notify("📥 Файл получен", &format!("{safe_name} — {peer_ip}"), None);
+    // голосовое/видео из чата: о нём уже сообщило само сообщение
+    if offer.kind != "chat-media" {
+        crate::signal::notify("📥 Файл получен", &format!("{safe_name} — {peer_ip}"), None);
+    }
     Ok(())
 }
 
@@ -1142,7 +1158,15 @@ mod resume_tests {
 
 #[cfg(test)]
 mod acceptance_tests {
-    use super::should_auto_accept;
+    use super::{chat_media_ok, should_auto_accept};
+
+    #[test]
+    fn chat_media_only_audio_and_video() {
+        assert!(chat_media_ok("safedrop-voice-1.webm", 40_000));
+        assert!(chat_media_ok("clip.MP4", 50 * 1024 * 1024));
+        assert!(!chat_media_ok("setup.exe", 10));
+        assert!(!chat_media_ok("voice.webm", 3 * 1024 * 1024 * 1024));
+    }
 
     #[test]
     fn auto_accept_requires_all_three_conditions() {

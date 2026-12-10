@@ -529,7 +529,7 @@ async fn tcp(ip: &str, port: u16, timeout: Duration) -> Result<Stream, String> {
             .map_err(|_| "тайм-аут подключения через сервер".to_string())??;
         return Ok(Box::new(s));
     }
-    if crate::relay::active() && cfg!(target_os = "android") {
+    if cfg!(target_os = "android") {
         return Err(format!("{ip}: включён режим «через сервер», прямые соединения не используются"));
     }
     let s = tokio::time::timeout(timeout, TcpStream::connect(format!("{ip}:{port}")))

@@ -422,6 +422,8 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
         // Проба файлового порта короткая (450 мс) и иногда не успевает; контакт,
         // с которым только что был живой обмен, по одной неудачной пробе не гасим.
         for p in g.values_mut() {
+            // доступен через сервер — его «в сети» решает apply_presence ниже
+            if p.online && ident::addrs_of(p).iter().any(|a| relay::is_relay(a) && relay::ping(a).is_some()) { continue; }
             if p.online && ident::addrs_of(p).iter().any(|a| ident::seen_within(a, ident::DIRECT_GRACE)) { continue; }
             p.online = false; p.ping_ms = None;
         }
@@ -1277,6 +1279,26 @@ async fn send_file(
     };
     let confirm = state.peers.lock().await.get(&peer_ip).map(|p| p.supports_file_confirm).unwrap_or(false);
     quic::send_file_dual(&app, peer_ip, port, file_path, device, "file".into(), confirm, String::new(), String::new()).await
+}
+
+/// Голосовое или видео из чата: получатель принимает его сам, без вопроса.
+/// Старые версии увидят обычный файл с вопросом «принять?».
+#[tauri::command]
+async fn send_chat_media(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    peer_ip: String,
+    file_path: String,
+) -> Result<String, String> {
+    if !audio_ext_ok(&file_path) {
+        return Err("в чат отправляются только аудио и видео".into());
+    }
+    let (port, device) = {
+        let s = state.settings.lock().await;
+        (s.tcp_port, s.device_name.clone())
+    };
+    let confirm = state.peers.lock().await.get(&peer_ip).map(|p| p.supports_file_confirm).unwrap_or(false);
+    quic::send_file_dual(&app, peer_ip, port, file_path, device, "chat-media".into(), confirm, String::new(), String::new()).await
 }
 
 /// Send an installer to a peer as an update offer.
@@ -3209,7 +3231,7 @@ pub fn run() {
             get_my_ips, get_my_adapters, get_peers, add_peer,
             rename_peer, remove_peer, toggle_trust, ping_peer, scan_network,
             get_call_history, clear_call_history, add_call_record,
-            get_chat, send_chat, send_group_chat, send_chat_read, save_voice_record, discard_voice_record, stage_chat_audio, discard_staged_audio, chat_audio_size, chat_edit, chat_react, chat_typing, sig_send, delete_msgs, clear_chat, open_mic_settings, set_busy,
+            get_chat, send_chat, send_group_chat, send_chat_media, send_chat_read, save_voice_record, discard_voice_record, stage_chat_audio, discard_staged_audio, chat_audio_size, chat_edit, chat_react, chat_typing, sig_send, delete_msgs, clear_chat, open_mic_settings, set_busy,
             get_groups, create_group, rename_group, set_group_avatar, delete_group, leave_group, group_add_member, group_remove_member,
             send_file, send_update, apply_update, open_url, open_notif_settings, get_transfers, clear_transfers, cancel_transfer, respond_file_offer, test_notify, open_loaddrop, move_loaddrop, get_loaddrop,
             pick_files, pick_image, pick_bg_media, pick_folder, pick_audio, read_image_dataurl,

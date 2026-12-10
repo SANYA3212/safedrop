@@ -1555,7 +1555,7 @@ async fn flush_pending_for_peer(app: &AppHandle, peer_ip: &str, include_extras: 
                     let mark = (target.clone(), path.clone());
                     let fresh = audio_sent().lock().map(|mut s| s.insert(mark.clone())).unwrap_or(false);
                     if fresh {
-                        let sent = crate::quic::send_file_dual(&app2, target.clone(), tcp_port, path.clone(), device.clone(), "file".into(), confirm, String::new(), String::new()).await;
+                        let sent = crate::quic::send_file_dual(&app2, target.clone(), tcp_port, path.clone(), device.clone(), "chat-media".into(), confirm, String::new(), String::new()).await;
                         if sent.is_err() {
                             // файл не ушёл — и сообщение пока не шлём: иначе его
                             // подтвердят, и досылать будет нечего
@@ -1720,8 +1720,8 @@ pub async fn dead_online(state: &AppState, port: u16) -> Vec<String> {
     for (ip, addrs) in online {
         let mut alive = false;
         for a in &addrs {
-            // режим «через сервер»: прямой адрес не пингуем, он жив, пока
-            // собеседник сам к нам с него подключается
+            // сервер на связи: прямой адрес жив и пока собеседник сам к нам
+            // с него подключается (проба порта может не успеть)
             if crate::relay::active() && !crate::relay::is_relay(a)
                 && crate::ident::inbound_within(a, crate::ident::DIRECT_GRACE) {
                 alive = true;

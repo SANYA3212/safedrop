@@ -191,7 +191,7 @@ fn order(addr: &str, all: &[String], relay_mode: bool, alive: impl Fn(&str) -> O
             }
         }
     }
-    if relay_mode {
+    if relay_mode && !cfg!(target_os = "android") {
         // прямые адреса, с которых контакт сам к нам пришёл: только что (до 10 с) —
         // первыми (ответ тому же устройству, тем же путём), иначе — запасным путём
         let mut direct: Vec<(u64, &String)> = all.iter()
