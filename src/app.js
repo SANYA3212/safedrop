@@ -72,7 +72,7 @@ const HUMAN_ERRORS = [
   [/контакт сейчас не подключён к серверу/i, "Друг сейчас не подключён к серверу. Сообщение уйдёт, когда он появится."],
   [/нет связи с сервером/i, "Нет связи с сервером SafeDrop — пока работаем напрямую (LAN, Radmin)."],
   [/ключ собеседника не совпал|чужой ключ|key mismatch|ключ.*не совпал/i, "Ключ друга сменился. Проверь код безопасности в его карточке, прежде чем продолжать."],
-  [/os error 5\b|access is denied|отказано в доступе|permission denied/i, "Нет доступа к файлу или папке. Закрой программу, которая его держит, или выбери другую папку."],
+  [/os error 5\b|access is denied|отказано в доступе \(os/i, "Нет доступа к файлу или папке. Закрой программу, которая его держит, или выбери другую папку."],
   [/os error [23]\b|cannot find the (file|path)|не удается найти|no such file/i, "Файл не найден — его переместили или удалили."],
   [/os error 112\b|not enough space|недостаточно места/i, "На диске не хватает места."],
 ];
@@ -5184,11 +5184,96 @@ function renderShareList() {
   if (!box.children.length) box.innerHTML = `<div class="muted">Нет демонстраций.</div>`;
 }
 
+// ---------- настройки на весь экран, как в Discord ----------
+// Слева — разделы, справа — выбранный раздел. «Внешний вид и темы» открывается
+// в прежней боковой панели: так фон и цвета видно сразу, пока их настраиваешь.
+const SET_NAV_GROUPS = [
+  ["Пользователь", ["sec-profile"]],
+  ["Связь", ["sec-server", "sec-net"]],
+  ["Приложение", ["sec-call", "sec-notif", "sec-chat", "sec-files", "sec-system"]],
+  ["Оформление", ["sec-appearance"]],
+  ["", ["sec-about"]],
+];
+let setSection = "sec-profile";
+function isMobileUi() { return document.documentElement.classList.contains("mobile"); }
+function settingsFull() { return document.body.classList.contains("settings-full"); }
+function buildSettingsNav() {
+  const det = $("#details");
+  if (!det || $("#set-nav") || isMobileUi()) return;
+  const nav = document.createElement("nav");
+  nav.id = "set-nav";
+  for (const [title, ids] of SET_NAV_GROUPS) {
+    if (title) { const h = document.createElement("h4"); h.textContent = title; nav.appendChild(h); }
+    for (const id of ids) {
+      const sum = document.querySelector(`#${id} > summary`);
+      if (!sum) continue;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "set-nav-item"; b.dataset.sec = id;
+      b.textContent = [...sum.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim();
+      b.onclick = () => showSettingsSection(id);
+      nav.appendChild(b);
+    }
+  }
+  const close = document.createElement("button");
+  close.id = "set-close"; close.type = "button"; close.title = "Закрыть (Esc)"; close.textContent = "✕";
+  close.onclick = closeSettings;
+  det.append(nav, close);
+  const back = document.createElement("button");
+  back.id = "set-back-full"; back.type = "button"; back.textContent = "← Все настройки";
+  back.onclick = () => showSettingsSection("sec-profile");
+  const sum = $("#sec-appearance > summary");
+  sum?.after(back);
+}
+// в полноэкранном режиме открыт ровно один раздел — выбранный слева
+function applySettingsSection() {
+  if (!settingsFull()) return;
+  accProgrammatic = true;
+  document.querySelectorAll("#settings-acc details.set-sec").forEach((d) => { d.open = d.id === setSection; });
+  setTimeout(() => { accProgrammatic = false; }, 0);
+  document.querySelectorAll("#set-nav .set-nav-item").forEach((b) => b.classList.toggle("active", b.dataset.sec === setSection));
+}
+function placeSettings() {
+  const tb = $("#topbar");
+  if (tb) $("#details").style.setProperty("--set-top", Math.round(tb.getBoundingClientRect().bottom + 8) + "px");
+}
+function showSettingsSection(id) {
+  setSection = id;
+  if (isMobileUi()) return;
+  const full = id !== "sec-appearance";
+  document.body.classList.toggle("settings-full", full);
+  const inp = $("#set-search");
+  if (inp?.value) { inp.value = ""; restoreSettingsSearch(); }
+  if (full) {
+    placeSettings();
+    applySettingsSection();
+    const acc = $("#settings-acc"); if (acc) acc.scrollTop = 0;
+  } else {
+    accProgrammatic = true;
+    document.querySelectorAll("#settings-acc details.set-sec").forEach((d) => { d.open = d.id === id; });
+    setTimeout(() => { accProgrammatic = false; }, 0);
+    $("#details").scrollTop = 0;
+  }
+}
+function closeSettings() {
+  if (document.body.classList.contains("details-open")) $("#btn-details").click();
+}
+buildSettingsNav();
+window.addEventListener("resize", () => { if (settingsFull()) placeSettings(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !settingsFull()) return;
+  if (document.querySelector(".overlay:not(.hidden)")) return;
+  e.preventDefault();
+  closeSettings();
+});
+
 // ---------- wire UI ----------
 $("#peer-search").addEventListener("input", renderContacts);
 $("#btn-details").onclick = () => {
   const open = document.body.classList.toggle("details-open");
   if (open) previewCamera(); else stopCameraPreview();
+  // настройки открываются на весь экран (оформление — в боковой панели)
+  if (open && !isMobileUi()) showSettingsSection(setSection === "sec-appearance" ? "sec-profile" : setSection);
+  if (!open) document.body.classList.remove("settings-full");
   // закрыли настройки — все разделы свёрнуты к следующему открытию
   if (!open) document.querySelectorAll("#details details[open]").forEach((d) => { d.open = false; });
 };
@@ -6343,6 +6428,7 @@ function renderAccordionState() {
     if (!(id in open)) d.open = id === "theme-window"; // первая группа внутри закрытого раздела
   });
   setTimeout(() => { accProgrammatic = false; }, 0);
+  applySettingsSection(); // на весь экран — только выбранный раздел
 }
 let accSaveTimer = null;
 function bindAccordion() {
