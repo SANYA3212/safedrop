@@ -61,14 +61,46 @@ function setUiAvatar(el, html) {
 }
 
 // ---------- helpers ----------
+// Ошибки ядра (сеть, файлы) — человеческим языком: что случилось и что сделать.
+// Сырой текст остаётся в подсказке при наведении и в консоли.
+const HUMAN_ERRORS = [
+  [/тайм-аут подключения|timed out|os error 10060|deadline has elapsed/i, "Друг не отвечает: он не в сети или его сейчас не видно по сети. Проверь, что у него запущен SafeDrop (и Radmin VPN, если вы через него)."],
+  [/os error 10061|connection refused|actively refused|отверг/i, "Друг не принимает соединение: у него закрыт SafeDrop или порт закрыт брандмауэром."],
+  [/os error 1006[45]|os error 10051|network is unreachable|host is unreachable|no route/i, "Нет пути до друга по сети. Проверь Radmin VPN или локальную сеть."],
+  [/os error 1005[34]|connection reset|broken pipe|connection aborted|unexpected eof/i, "Связь оборвалась. Попробуй ещё раз."],
+  [/контакт сейчас не подключён к серверу/i, "Друг сейчас не подключён к серверу. Сообщение уйдёт, когда он появится."],
+  [/нет связи с сервером/i, "Нет связи с сервером SafeDrop — пока работаем напрямую (LAN, Radmin)."],
+  [/ключ собеседника не совпал|чужой ключ|key mismatch|ключ.*не совпал/i, "Ключ друга сменился. Проверь код безопасности в его карточке, прежде чем продолжать."],
+  [/os error 5\b|access is denied|отказано в доступе|permission denied/i, "Нет доступа к файлу или папке. Закрой программу, которая его держит, или выбери другую папку."],
+  [/os error [23]\b|cannot find the (file|path)|не удается найти|no such file/i, "Файл не найден — его переместили или удалили."],
+  [/os error 112\b|not enough space|недостаточно места/i, "На диске не хватает места."],
+];
+// сервер указан, но сейчас недоступен (srv объявлен ниже по модулю)
+function srvDown() { try { return srv.mode === "server" && srv.state !== "online"; } catch { return false; } }
+function humanError(text) {
+  const raw = String(text ?? "");
+  for (const [re, human] of HUMAN_ERRORS) if (re.test(raw)) return human;
+  return "";
+}
 function toast(msg, err = false) {
   // Toasts are plain text. Drop legacy inline icon markup instead of showing
   // raw SVG/HTML or interpreting untrusted message content as HTML.
-  const text = String(msg ?? "")
+  let text = String(msg ?? "")
     .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, " ")
     .replace(/<\/?[a-z][^>]*>/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
+  let raw = "";
+  if (err) {
+    const human = humanError(text);
+    if (human) {
+      raw = text;
+      // «Не отправлено: <ошибка>» — приставку с контекстом оставляем
+      const ctx = /^([^:]{2,40}):\s/.exec(text);
+      text = ctx && !humanError(ctx[1]) ? `${ctx[1]}: ${human}` : human;
+      console.warn("SafeDrop:", raw);
+    }
+  }
   const host = $("#toast");
   if (!host) return;
   // то же сообщение уже на экране — продлеваем его, а не складываем стопкой
@@ -78,6 +110,7 @@ function toast(msg, err = false) {
   if (!same) {
     d.className = "toast" + (err ? " err" : "");
     d.textContent = text;
+    if (raw) d.title = raw;
     host.appendChild(d);
   }
   clearTimeout(d._t);
@@ -727,7 +760,12 @@ function renderPeerCard() {
   const addrs = peerAddrs(p).map(showAddr).join(", ");
   $("#rc-sub").textContent = p.nickname ? `ник: ${p.nickname} · ${addrs}` : addrs;
   $("#rc-sub").title = peerAddrs(p).length > 1 ? "Один компьютер с несколькими адресами: SafeDrop узнаёт его по ключу устройства" : "";
-  $("#rc-ping").innerHTML = p.online ? `<span style="color:#3ddc84">●</span> в сети · ${p.ping_ms ?? "?"} мс` : `<span style="color:#666">●</span> не в сети`;
+  $("#rc-ping").innerHTML = p.online
+    ? `<span style="color:#3ddc84">●</span> в сети · ${liveAddr(p).startsWith("sd-") ? "через сервер" : "напрямую"} · ${p.ping_ms ?? "?"} мс`
+    : `<span style="color:#666">●</span> не в сети${p.last_seen ? ` · был в ${esc(String(p.last_seen).slice(0, 5))}` : ""}`;
+  $("#rc-ping").title = p.online ? "" : (srvDown()
+    ? "Сервер сейчас недоступен — друг не отвечает и напрямую (LAN, Radmin)"
+    : "Друг не отвечает ни по одному адресу: SafeDrop у него закрыт или нет сети");
   setUiAvatar($("#rc-avatar"), avaHTML(p, "lg").replace('class="ava lg', 'id="rc-avatar" class="ava lg'));
   $("#rc-trust").innerHTML = p.trusted ? '<svg class="ic" viewBox="0 0 24 24" style="color:#f5c518"><path d="M12,2l3.09,6.26L22,9.27l-5,4.87,1.18,6.88L12,17.77l-6.18,3.25L7,14.14,2,9.27l6.91-1.01Z"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2l3.09,6.26L22,9.27l-5,4.87,1.18,6.88L12,17.77l-6.18,3.25L7,14.14,2,9.27l6.91-1.01Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 }
