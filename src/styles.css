@@ -339,17 +339,21 @@ html.os-linux:not(.electron) select { -webkit-appearance: none; appearance: none
 /* inline SVG icons */
 .ic { width: 1em; height: 1em; fill: currentColor; flex-shrink: 0; }
 /* контурные иконки (src/ui-icons.js): в полтора раза крупнее прежних и жирнее */
-svg.ui g, svg.ui path { stroke-width: 1.9; }
-svg.ic.ui { width: 1.5em; height: 1.5em; }
-button svg.ic.ui { vertical-align: -6px; }
-.vb-btns button svg.ui { width: 26px; height: 26px; }
-.cs-btn svg.ui { width: 30px; height: 30px; }
+svg.ui g, svg.ui path { stroke-width: 1.6; }
+svg.ic.ui { width: 1.35em; height: 1.35em; }
+button svg.ic.ui { vertical-align: -5px; }
+.vb-btns button svg.ui { width: 23px; height: 23px; }
+.cs-btn svg.ui { width: 26px; height: 26px; }
 .cs-search svg.ui { width: 20px; height: 20px; }
 .cs-person .cs-mic svg.ui { width: 24px; height: 24px; }
 #brand-mode svg.ui { width: 16px; height: 16px; vertical-align: -3px; margin-right: 3px; }
 .cs-icon-btn { width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: #b5bac1; display: grid; place-items: center; cursor: pointer; }
 .cs-icon-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
-.cs-icon-btn svg { width: 24px; height: 24px; fill: currentColor; }
+.cs-icon-btn svg { width: 22px; height: 22px; fill: currentColor; }
+/* «Создать группу» — просто значок, без плашки */
+#btn-group-add { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+/* переключатель «Сообщения | Экраны» на компьютере не нужен (экраны — на экране звонка) */
+html:not(.mobile) #seg { display: none !important; }
 button .ic { vertical-align: -2px; }
 
 .ring-melodies { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
@@ -506,9 +510,6 @@ body.call-screen #call-panel { z-index: 85; top: 58px; right: 18px; max-height: 
 .cs-btn.hang:hover { background: #ed4245; }
 .cs-btn.hang svg { width: 23px; height: 23px; }
 .cs-sep { width: 1px; height: 28px; background: rgba(255,255,255,.09); margin: 0 2px; }
-#cs-menu { position: absolute; z-index: 6; left: 50%; bottom: 68px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 2px; width: 190px; padding: 5px; border-radius: 8px; background: #111214; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 14px 40px rgba(0,0,0,.55); }
-#cs-menu button { border: 0; background: transparent; color: #dbdee1; text-align: left; padding: 9px 10px; border-radius: 5px; cursor: pointer; font: inherit; font-size: 13px; }
-#cs-menu button:hover { background: #4752c4; color: #fff; }
 #vb-open { display: none; }
 body.call-compact #vb-open { display: inline-grid; }
 @media (max-width: 760px) {

@@ -3774,7 +3774,7 @@ $("#cp-close").onclick = () => { $("#call-panel").classList.add("hidden"); syncC
 document.addEventListener("pointerdown", (e) => {
   const panel = $("#call-panel");
   if (!panel || panel.classList.contains("hidden")) return;
-  if (panel.contains(e.target) || e.target.closest?.("#vb-panel") || e.target.closest?.("#cp-users")) return;
+  if (panel.contains(e.target) || e.target.closest?.("#vb-panel") || e.target.closest?.("#cs-panel") || e.target.closest?.("#cp-users")) return;
   panel.classList.add("hidden");
 });
 
@@ -3902,7 +3902,7 @@ function renderCallStage() {
     pv.className = "mini-prev"; pv.muted = true; pv.playsInline = true; pv.srcObject = s.stream;
     pv.play().catch(() => {});
     d.insertBefore(pv, d.querySelector("small"));
-    d.onclick = (e) => { if (e.target.closest(".mini-prev")) return; switchSeg("screens"); };
+    d.onclick = (e) => { if (e.target.closest(".mini-prev")) return; callScreenOpen = true; renderCallScreen(); };
     box.appendChild(d);
   }
   for (const [id, v] of Object.entries(views)) {
@@ -3971,7 +3971,6 @@ function updateVoiceBar() {
 }
 function syncVbMic() {
   const b = $("#vb-mic"); if (b) { b.innerHTML = uiIcon(micIsMuted() ? "mic-off" : "mic"); b.classList.toggle("off", micIsMuted()); }
-  const m = $("#me-mic"); if (m) m.innerHTML = uiIcon(micIsMuted() ? "mic-off" : "mic");
   syncCallScreenControls();
 }
 function syncVbDeaf() {
@@ -3984,12 +3983,6 @@ function onCallScreenEsc(e) {
   if (e.key !== "Escape" || !callScreenOpen) return;
   if (document.querySelector(".overlay:not(.hidden)")) return;
   if (!$("#call-panel")?.classList.contains("hidden")) return;
-  const menu = $("#cs-menu");
-  if (menu && !menu.classList.contains("hidden")) {
-    menu.classList.add("hidden");
-    e.preventDefault();
-    return;
-  }
   e.preventDefault();
   callScreenOpen = false;
   renderCallScreen();
@@ -4183,7 +4176,7 @@ const UI_STATIC_ICONS = [
   ["#btn-clear-chat", "trash"], ["#btn-msg-search", "search"], ["#btn-search-global", "search"], ["#cs-search", null],
   ["#vb-cam", "camera"], ["#cs-cam", "camera"], ["#vb-watch", "watch"], ["#cs-yt", "watch"],
   ["#vb-browser", "browser"], ["#cs-browser", "browser"], ["#vb-screen", "cast"], ["#cs-screen", "cast"],
-  ["#vb-panel", "volumes"], ["#cs-panel", "volumes"], ["#cs-chat", "chat"], ["#cs-more", "more"],
+  ["#vb-panel", "volumes"], ["#cs-panel", "volumes"], ["#cs-chat", "chat"],
   ["#btn-files-pane", "files"], ["#cs-min", "close-call"], ["#btn-notif-win", "bell"],
 ];
 function applyUiIcons() {
@@ -4195,15 +4188,7 @@ function applyUiIcons() {
   }
 }
 applyUiIcons();
-$("#cs-more").onclick = (e) => { e.stopPropagation(); $("#cs-menu").classList.toggle("hidden"); };
-$("#cs-menu-files").onclick = () => { $("#cs-menu").classList.add("hidden"); callScreenOpen = false; renderCallScreen(); switchSeg("files"); };
-$("#cs-menu-panel").onclick = () => { $("#cs-menu").classList.add("hidden"); $("#call-panel").classList.toggle("hidden"); };
 $("#cs-search").addEventListener("input", renderCallScreenStage);
-document.addEventListener("pointerdown", (e) => {
-  const menu = $("#cs-menu");
-  if (!menu || menu.classList.contains("hidden")) return;
-  if (!e.target.closest?.("#cs-menu") && !e.target.closest?.("#cs-more")) menu.classList.add("hidden");
-});
 
 // ---------- отладка WebRTC (SAFEDROP_RTC_DEBUG=1): сводка getStats в лог ----------
 async function rtcStatsLine(name, c) {
@@ -4864,10 +4849,6 @@ async function startShareStream(stream, label, withAudio, kind = "screen", audio
   toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M14,10V22H4a2,2,0,0,1-2-2V10Z'/><path d='M22,10V20a2,2,0,0,1-2,2H16V10Z'/><path d='M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z'/></svg> ${kind === "camera" ? "Камера включена" : "Показываешь экран"} (${targets.length})${withAudio ? " со звуком" : ""}`);
 }
 function updateScreenBtn() {
-  const b = $("#btn-screen"); if (!b) return;
-  b.classList.toggle("hidden", inVoice());
-  const onScreen = Object.values(myShares).some((s) => s.kind !== "camera");
-  b.innerHTML = onScreen ? '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M6,6H18V18H6Z"/></svg> Стоп' : uiIcon("cast") + " Экран";
   syncCallScreenControls();
 }
 async function stopShare(shareId, notifyPeers = true) {
@@ -5234,8 +5215,6 @@ async function addPeerDlg() {
 }
 $("#btn-add").onclick = addPeerDlg;
 $("#btn-call").onclick = () => { if (selGroup) startGroupCall(curGroup()); else startCall(selectedIp); };
-$("#btn-screen").onclick = startScreen;
-$("#me-mic").onclick = toggleMic;
 async function pickAndSend() {
   if (!selectedIp && !selGroup) return toast("Сначала выбери контакт или группу", true);
   try {

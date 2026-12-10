@@ -43,7 +43,7 @@
       <div id="me-card"><span id="me-ava" class="ava sm"><span>?</span></span>
         <div class="me-meta"><b id="me-nick">…</b><span id="me-ip">…</span></div>
         <button id="me-update" class="hidden" title="Есть обновление SafeDrop"><svg class="ic" viewBox="0 0 24 24"><path d="M12,2A10,10,0,1,0,22,12,10,10,0,0,0,12,2Zm4.71,9.71a1,1,0,0,1-1.42,0L13,9.41V16a1,1,0,0,1-2,0V9.41L8.71,11.71a1,1,0,0,1-1.42-1.42l4-4a1,1,0,0,1,1.42,0l4,4A1,1,0,0,1,16.71,11.71Z"/></svg></button>
-        <button id="me-mic" title="Мут"><svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg></button>
+        
       </div>
     </aside>
 
@@ -57,7 +57,7 @@
           
           <button id="btn-clear-chat" class="pill-btn" title="Очистить чат"><svg class="ic" viewBox="0 0 24 24"><path d="M17,4V5H15V4H9V5H7V4A2,2,0,0,1,9,2h6A2,2,0,0,1,17,4Z"/><path d="M20,6H4A1,1,0,0,0,4,8H5V20a2,2,0,0,0,2,2H17a2,2,0,0,0,2-2V8h1a1,1,0,0,0,0-2Z"/></svg></button>
           <button id="btn-msg-search" class="pill-btn" title="Поиск по сообщениям"><svg class="ic" viewBox="0 0 24 24"><path d="M10,2a8,8,0,1,0,4.9,14.3l5,5,1.4-1.4-5-5A8,8,0,0,0,10,2Zm0,2a6,6,0,1,1,0,12,6,6,0,0,1,0-12Z"/></svg></button>
-          <button id="btn-screen" class="pill-btn" title="Демонстрация экрана"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M14,10V22H4a2,2,0,0,1-2-2V10Z"/><path d="M22,10V20a2,2,0,0,1-2,2H16V10Z"/><path d="M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z"/></svg> Экран</button>
+          
         </div>
       </div>
       <div id="call-stage" class="hidden"></div>
@@ -488,10 +488,6 @@
     <div id="cs-shares" class="cs-shares"></div>
     <div id="cs-people" class="cs-people"></div>
   </main>
-  <div id="cs-menu" class="hidden">
-    <button id="cs-menu-files">Файлы</button>
-    <button id="cs-menu-panel">Громкости</button>
-  </div>
   <div class="cs-controls">
     <button id="cs-mic" class="cs-btn" title="Микрофон"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1H3v1a9 9 0 0 0 8 8.9V22h2v-2.1a9 9 0 0 0 8-8.9v-1z"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg></button>
     <button id="cs-deaf" class="cs-btn" title="Заглушить звук"><svg viewBox="0 0 24 24"><path d="M12 2a9 9 0 0 0-9 9v7a3 3 0 0 0 3 3h2v-8H5v-2a7 7 0 0 1 14 0v2h-3v8h2a3 3 0 0 0 3-3v-7a9 9 0 0 0-9-9z"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg></button>
@@ -499,7 +495,7 @@
     <button id="cs-screen" class="cs-btn" title="Демонстрация экрана"><svg viewBox="0 0 24 24"><path d="M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h16V6z"/></svg></button>
     <button id="cs-panel" class="cs-btn" title="Громкости участников"><svg viewBox="0 0 24 24"><path d="M4 9v6H2V9zm4-4v14H6V5zm4-3v20h-2V2zm4 5v10h-2V7zm4 3v4h-2v-4z"/></svg></button>
     <button id="cs-chat" class="cs-btn" title="Чат рядом — писать, не выходя из звонка"><svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-6 5V5a2 2 0 0 1 2-2zm2 5v2h12V8zm0 4v2h8v-2z"/></svg></button>
-    <button id="cs-more" class="cs-btn" title="Ещё"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+    
     <button id="cs-wt-play" class="cs-btn hidden" title="Видео играет в фоне: пауза / продолжить"><svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
     <button id="cs-browser" class="cs-btn" title="Браузер: листать сайты вместе"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm6.93 6h-2.95a15.7 15.7 0 0 0-1.38-3.56A8 8 0 0 1 18.93 8ZM12 4.04A13.9 13.9 0 0 1 13.91 8h-3.82A13.9 13.9 0 0 1 12 4.04ZM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4Zm.81 2h2.95a15.7 15.7 0 0 0 1.38 3.56A8 8 0 0 1 5.07 16Zm2.95-8H5.07A8 8 0 0 1 9.4 4.44 15.7 15.7 0 0 0 8.02 8ZM12 19.96A13.9 13.9 0 0 1 10.09 16h3.82A13.9 13.9 0 0 1 12 19.96ZM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.7 14.7 0 0 1 0 4Zm.26 5.56A15.7 15.7 0 0 0 15.98 16h2.95a8 8 0 0 1-4.33 3.56ZM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4Z"/></svg></button>
     <button id="cs-web" class="cs-btn cs-web hidden" title="Друг листает браузер — присоединиться"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm-1 14.5v-9l6 4.5Z"/></svg><span id="cs-web-text">Присоединиться</span></button>

@@ -214,7 +214,7 @@ html.mobile #call-screen .cs-btn.hang { min-width: 64px; border-radius: 32px; }
 html.mobile #call-screen .cs-sep { display: none; }
 
 /* ---------- чего на телефоне нет: P2P, Windows, совместный просмотр и браузер ---------- */
-html.mobile :is(#btn-add, #btn-scan, #btn-details, #me-update, #btn-screen, #sec-net, #srv-disconnect, #btn-notif-win,
+html.mobile :is(#btn-add, #btn-scan, #btn-details, #me-update, #sec-net, #srv-disconnect, #btn-notif-win,
   #btn-open-loaddrop2, #btn-move-loaddrop2, #win11-menu-row, #btn-ctx-refresh, #upd-gh-status, #updates-pane,
   #linux-update-info, #update-modal, #watch-modal, #vb-watch, #vb-wt-play, #vb-browser, #vb-web,
   #cs-browser, #cs-web, #cs-yt, #cs-wt-play) { display: none !important; }
