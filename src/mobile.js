@@ -640,7 +640,7 @@ function chatMenu() {
   const group = app?.isGroupOpen();
   const filesOpen = !$("#files-pane").classList.contains("hidden");
   sheet("", [
-    { icon: "file", text: "Отправить файл", run: () => $("#btn-sendfile").click() },
+    { icon: "file", text: "Отправить файл", run: () => $("#btn-pick-files").click() },
     { icon: "folder", text: filesOpen ? "Вернуться к сообщениям" : "Файлы и передачи", run: () => $("#btn-files-pane").click() },
     { icon: "search", text: "Поиск по сообщениям", run: () => $("#btn-msg-search").click() },
     group ? { icon: "group", text: "Изменить группу", run: openGroupSettings } : { icon: "user", text: "Профиль контакта", run: () => go("profile") },

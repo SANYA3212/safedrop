@@ -61,6 +61,7 @@ pub fn load_settings(state: &AppState) {
             if s.device_name == "My-PC" {
                 s.device_name = Settings::default().device_name;
             }
+            crate::state::set_lang(&s.language);
             if let Ok(mut g) = state.settings.try_lock() {
                 *g = s;
             }

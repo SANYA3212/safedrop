@@ -14,7 +14,7 @@ pub(crate) struct Offer {
     pub(crate) id: String,
     pub(crate) from: String,
     #[serde(default)]
-    pub(crate) kind: String, // "file" | "update"
+    pub(crate) kind: String, // "file" | "update" | "chat-media" (голосовое/видео из чата, с 0.3.46)
     #[serde(default)]
     pub(crate) confirm: bool,
     #[serde(default)]
@@ -366,6 +366,14 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
     if should_auto_accept(auto_trusted, trusted, offer.size, limit_mb) {
         return true;
     }
+    // Голосовое или видео из чата: файл — часть сообщения, спрашивать «принять?»
+    // не нужно (иначе голосовое можно «не принять»). Но контактом становится любой,
+    // кто прислал «привет», поэтому сами принимаем только небольшие файлы и только
+    // от того, с кем уже есть переписка или общая группа; остальное — с вопросом.
+    if offer.kind == "chat-media" && chat_media_ok(&offer.name, offer.size)
+        && offer.size <= CHAT_MEDIA_AUTO_MAX && known_chat_peer(&state, peer_ip).await {
+        return true;
+    }
 
     // ключ ответа создаёт получатель: ID из сети можно повторить, и «Принять»
     // в окне старого предложения разрешило бы другой файл с тем же ID
@@ -387,6 +395,24 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
         let _ = app.emit("safedrop-file-offer-expired", serde_json::json!({ "id": approval_id }));
     }
     matches!(response, Ok(Ok(true)))
+}
+
+/// Сами без вопроса принимаем голосовые и короткие видео из чата до этого размера.
+const CHAT_MEDIA_AUTO_MAX: u64 = 50 * 1024 * 1024;
+
+/// С отправителем уже есть переписка (личный чат с сообщениями) или общая группа.
+async fn known_chat_peer(state: &crate::state::AppState, peer_ip: &str) -> bool {
+    if state.groups.lock().await.iter().any(|g| g.members.iter().any(|m| m == peer_ip)) {
+        return true;
+    }
+    state.chats.lock().await.get(peer_ip).is_some_and(|rows| !rows.is_empty())
+}
+
+/// Файл из чата: аудио или видео и не больше 2 ГБ (видео бывают большими).
+fn chat_media_ok(name: &str, size: u64) -> bool {
+    const MAX: u64 = 2 * 1024 * 1024 * 1024;
+    let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    size <= MAX && matches!(ext.as_str(), "mp3" | "wav" | "ogg" | "m4a" | "flac" | "webm" | "mp4" | "m4v" | "mov" | "mkv")
 }
 
 /// Shared receive path for TCP and QUIC transports.
@@ -618,15 +644,18 @@ pub(crate) async fn receive_stream(
             "size": done, "peer": peer_ip, "sha256": hash,
             "signed": checked.is_ok(), "sig_error": checked.err().unwrap_or_default(),
         }));
-        crate::signal::notify("⬆ Доступно обновление SafeDrop", &format!("{safe_name} — от {peer_ip}"), None);
+        crate::signal::notify(crate::state::tr("⬆ Доступно обновление SafeDrop", "⬆ SafeDrop update available"), &format!("{safe_name} — {} {peer_ip}", crate::state::tr("от", "from")), None);
         return Ok(());
     }
     mark_from_internet(&final_path);
     let _ = app.emit("safedrop-received", serde_json::json!({
         "filename": safe_name, "path": final_path.to_string_lossy(),
-        "size": done, "peer": peer_ip, "sha256": hash,
+        "size": done, "peer": peer_ip, "sha256": hash, "kind": offer.kind,
     }));
-    crate::signal::notify("📥 Файл получен", &format!("{safe_name} — {peer_ip}"), None);
+    // голосовое/видео из чата: о нём уже сообщило само сообщение
+    if offer.kind != "chat-media" {
+        crate::signal::notify(crate::state::tr("📥 Файл получен", "📥 File received"), &format!("{safe_name} — {peer_ip}"), None);
+    }
     Ok(())
 }
 
@@ -1280,7 +1309,15 @@ mod resume_tests {
 
 #[cfg(test)]
 mod acceptance_tests {
-    use super::should_auto_accept;
+    use super::{chat_media_ok, should_auto_accept};
+
+    #[test]
+    fn chat_media_only_audio_and_video() {
+        assert!(chat_media_ok("safedrop-voice-1.webm", 40_000));
+        assert!(chat_media_ok("clip.MP4", 50 * 1024 * 1024));
+        assert!(!chat_media_ok("setup.exe", 10));
+        assert!(!chat_media_ok("voice.webm", 3 * 1024 * 1024 * 1024));
+    }
 
     #[test]
     fn auto_accept_requires_all_three_conditions() {

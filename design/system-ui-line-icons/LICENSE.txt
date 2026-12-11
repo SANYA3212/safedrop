@@ -1,0 +1,4 @@
+System UI Line Icons — 420 иконок, автор CoreyGinnivan.
+Источник: https://www.svgrepo.com/collection/system-ui-line-icons/
+Лицензия: Public Domain (PD License на svgrepo.com) — можно свободно использовать и менять.
+В SafeDrop выбранные иконки встроены в src/ui-icons.js; icons-preview.html — страница выбора.

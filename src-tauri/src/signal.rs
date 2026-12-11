@@ -904,9 +904,9 @@ pub(crate) async fn process_frame(
             } else if !msg.audio.is_empty() {
                 let ext = std::path::Path::new(&msg.audio).extension()
                     .and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-                if matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "mkv") { "🎬 видео".to_string() } else { "🎵 аудио".to_string() }
+                if matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "mkv") { crate::state::tr("🎬 видео", "🎬 video").to_string() } else { crate::state::tr("🎵 аудио", "🎵 audio").to_string() }
             } else {
-                "📷 картинка".to_string()
+                crate::state::tr("📷 картинка", "📷 picture").to_string()
             };
             notify(&title, &body, icon);
             // acknowledge only to peers that understand chat-ack (0.3.12+); time uses sent_at (0.3.13+)
@@ -1097,8 +1097,8 @@ pub(crate) async fn process_frame(
                 return Ok(());
             }
             let title = match &group {
-                Some(g) if !g.name.is_empty() => format!("📞 Групповой звонок: {}", g.name),
-                _ => "📞 Входящий звонок".to_string(),
+                Some(g) if !g.name.is_empty() => format!("📞 {}: {}", crate::state::tr("Групповой звонок", "Group call"), g.name),
+                _ => crate::state::tr("📞 Входящий звонок", "📞 Incoming call").to_string(),
             };
             // телефон: звонок ждёт страницу (её может не быть — окно закрыто), а
             // звонит уведомление на весь экран, если окна не видно
@@ -1687,7 +1687,13 @@ async fn flush_pending_for_peer(app: &AppHandle, peer_ip: &str, include_extras: 
                     }));
                 }
             } else if let Some((gid, gname, members)) = group {
-                for m in rows.iter().rev().filter(|m| m.from_me && m.status == "sent").take(100) {
+                // Группа: «доставлено» ставится, как только дошло до одного участника,
+                // поэтому досылаем каждому, кому не дошло (по его ack), за последнюю неделю.
+                let since = chrono::Utc::now().timestamp_millis() - EXTRAS_WINDOW_MS;
+                for m in rows.iter().rev()
+                    .filter(|m| m.from_me && m.sent_at > since && !m.delivered_to.iter().any(|x| x == peer_ip))
+                    .take(100) {
+                    if !m.audio.is_empty() { audio_of.insert(m.id.clone(), m.audio.clone()); }
                     jobs.push(serde_json::json!({
                         "kind": "chat", "id": m.id, "sent_at": m.sent_at, "from": nick, "nickname": nick,
                         "text": m.text, "ts": m.ts, "image": m.image, "images": m.images,
@@ -1759,7 +1765,7 @@ async fn flush_pending_for_peer(app: &AppHandle, peer_ip: &str, include_extras: 
                     let mark = (target.clone(), path.clone());
                     let fresh = audio_sent().lock().map(|mut s| s.insert(mark.clone())).unwrap_or(false);
                     if fresh {
-                        let sent = crate::quic::send_file_dual(&app2, target.clone(), tcp_port, path.clone(), device.clone(), "file".into(), confirm, String::new(), String::new()).await;
+                        let sent = crate::quic::send_file_dual(&app2, target.clone(), tcp_port, path.clone(), device.clone(), "chat-media".into(), confirm, String::new(), String::new()).await;
                         if sent.is_err() {
                             // файл не ушёл — и сообщение пока не шлём: иначе его
                             // подтвердят, и досылать будет нечего
@@ -1928,8 +1934,8 @@ pub async fn dead_online(state: &AppState, port: u16) -> Vec<String> {
     for (ip, addrs) in online {
         let mut alive = false;
         for a in &addrs {
-            // режим «через сервер»: прямой адрес не пингуем, он жив, пока
-            // собеседник сам к нам с него подключается
+            // сервер на связи: прямой адрес жив и пока собеседник сам к нам
+            // с него подключается (проба порта может не успеть)
             if crate::relay::active() && !crate::relay::is_relay(a)
                 && crate::ident::inbound_within(a, crate::ident::DIRECT_GRACE) {
                 alive = true;

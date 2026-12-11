@@ -301,7 +301,7 @@ pub async fn tcp_ping(ip: &str, port: u16, timeout_ms: u64) -> Option<u64> {
     if crate::relay::is_relay(ip) {
         return crate::relay::ping(ip);
     }
-    if crate::relay::active() {
+    if cfg!(target_os = "android") {
         return None;
     }
     let addr = format!("{ip}:{port}");

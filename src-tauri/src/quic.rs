@@ -162,8 +162,9 @@ pub async fn client_endpoint() -> Result<quinn::Endpoint, String> {
 }
 
 async fn connect(ip: &str, port: u16) -> Result<quinn::Connection, String> {
-    if crate::relay::active() || crate::relay::is_relay(ip) {
-        return Err("QUIC в режиме «через сервер» не используется".into());
+    // через сервер QUIC не ходит; телефон — только через сервер
+    if crate::relay::is_relay(ip) || cfg!(target_os = "android") {
+        return Err("QUIC через сервер не используется".into());
     }
     let ep = client_endpoint().await?;
     let addr: SocketAddr = format!("{ip}:{port}").parse().map_err(|e| format!("bad addr: {e}"))?;
@@ -417,7 +418,7 @@ pub async fn send_frame_dual(
         }
     };
     // через сервер QUIC не ходит: только каналы TCP
-    if !udp_on || crate::relay::active() || crate::relay::is_relay(ip) {
+    if !udp_on || crate::relay::is_relay(ip) || cfg!(target_os = "android") {
         return crate::signal::send_frame(ip, sig_port, value, wait_reply).await;
     }
     match tokio::time::timeout(

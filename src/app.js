@@ -1,4 +1,10 @@
 import { invoke, listen, listenHere, isDemo, isElectron, tauriFile, bridgeInfo } from "./tauri-shim.js";
+import { uiIcon } from "./ui-icons.js";
+import { applyLanguage, t } from "./i18n.js";
+// Язык — до первой отрисовки: из прошлого запуска (настройки придут позже)
+let uiLang = "en";
+try { uiLang = localStorage.getItem("sd-lang") === "ru" ? "ru" : "en"; } catch {}
+applyLanguage(uiLang);
 
 if (isElectron) document.documentElement.classList.add("electron");
 
@@ -61,14 +67,46 @@ function setUiAvatar(el, html) {
 }
 
 // ---------- helpers ----------
+// Ошибки ядра (сеть, файлы) — человеческим языком: что случилось и что сделать.
+// Сырой текст остаётся в подсказке при наведении и в консоли.
+const HUMAN_ERRORS = [
+  [/тайм-аут подключения|timed out|os error 10060|deadline has elapsed/i, "Друг не отвечает. Проверь, что у него запущен SafeDrop (и Radmin VPN, если вы через него)."],
+  [/os error 10061|connection refused|actively refused|отверг/i, "Друг не принимает соединение: у него закрыт SafeDrop или порт закрыт брандмауэром."],
+  [/os error 1006[45]|os error 10051|network is unreachable|host is unreachable|no route/i, "Нет пути до друга по сети. Проверь Radmin VPN или локальную сеть."],
+  [/os error 1005[34]|connection reset|broken pipe|connection aborted|unexpected eof/i, "Связь оборвалась. Попробуй ещё раз."],
+  [/контакт сейчас не подключён к серверу/i, "Друг сейчас не подключён к серверу. Сообщение уйдёт, когда он появится."],
+  [/нет связи с сервером/i, "Нет связи с сервером SafeDrop — пока работаем напрямую (LAN, Radmin)."],
+  [/ключ собеседника не совпал|чужой ключ|key mismatch|ключ.*не совпал/i, "Ключ друга сменился. Проверь код безопасности в его карточке, прежде чем продолжать."],
+  [/os error 5\b|access is denied|отказано в доступе \(os/i, "Нет доступа к файлу или папке. Закрой программу, которая его держит, или выбери другую папку."],
+  [/os error [23]\b|cannot find the (file|path)|не удается найти|no such file/i, "Файл не найден — его переместили или удалили."],
+  [/os error 112\b|not enough space|недостаточно места/i, "На диске не хватает места."],
+];
+// сервер указан, но сейчас недоступен (srv объявлен ниже по модулю)
+function srvDown() { try { return srv.mode === "server" && srv.state !== "online"; } catch { return false; } }
+function humanError(text) {
+  const raw = String(text ?? "");
+  for (const [re, human] of HUMAN_ERRORS) if (re.test(raw)) return human;
+  return "";
+}
 function toast(msg, err = false) {
   // Toasts are plain text. Drop legacy inline icon markup instead of showing
   // raw SVG/HTML or interpreting untrusted message content as HTML.
-  const text = String(msg ?? "")
+  let text = String(msg ?? "")
     .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, " ")
     .replace(/<\/?[a-z][^>]*>/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
+  let raw = "";
+  if (err) {
+    const human = humanError(text);
+    if (human) {
+      raw = text;
+      // «Не отправлено: <ошибка>» — приставку с контекстом оставляем
+      const ctx = /^([^:]{2,40}):\s/.exec(text);
+      text = ctx && !humanError(ctx[1]) ? `${ctx[1]}: ${human}` : human;
+      console.warn("SafeDrop:", raw);
+    }
+  }
   const host = $("#toast");
   if (!host) return;
   // то же сообщение уже на экране — продлеваем его, а не складываем стопкой
@@ -78,6 +116,7 @@ function toast(msg, err = false) {
   if (!same) {
     d.className = "toast" + (err ? " err" : "");
     d.textContent = text;
+    if (raw) d.title = raw;
     host.appendChild(d);
   }
   clearTimeout(d._t);
@@ -95,7 +134,7 @@ function showAddr(ip) { const s = String(ip ?? ""); return s.startsWith("sd-") ?
 function peerAddrs(p) { return [...new Set([p?.ip, ...(p?.ips || [])].filter(Boolean))]; }
 function liveAddr(p) {
   let viaSrv = false;
-  try { viaSrv = srv.mode === "server"; } catch {} // srv объявлен ниже по модулю
+  try { viaSrv = srv.mode === "server" && srv.state === "online"; } catch {} // srv объявлен ниже по модулю
   return peerAddrs(p).find((a) => a.startsWith("sd-") === viaSrv) || p.ip;
 }
 // закреплённые сообщения бывших отдельных контактов-адресов — в чат контакта
@@ -529,12 +568,20 @@ async function loadAll() {
   if (joinName) joinName.textContent = settings.call_join_sound
     ? fileName(settings.call_join_sound)
     : (document.querySelector(`[data-call-join="${CSS.escape(joinMelody)}"]`)?.textContent || "Классика");
+  const endMelody = settings.call_end_melody || "soft";
+  document.querySelectorAll("[data-call-end]").forEach((b) => b.classList.toggle("active", b.dataset.callEnd === endMelody));
   const leaveMelody = settings.call_leave_melody || "default";
   document.querySelectorAll("[data-call-leave]").forEach((b) => b.classList.toggle("active", !settings.call_leave_sound && b.dataset.callLeave === leaveMelody));
   const leaveName = $("#call-leave-sound-name");
   if (leaveName) leaveName.textContent = settings.call_leave_sound
     ? fileName(settings.call_leave_sound)
     : (document.querySelector(`[data-call-leave="${CSS.escape(leaveMelody)}"]`)?.textContent || "Стандартный");
+  const savedLang = settings.language === "ru" ? "ru" : "en";
+  if ($("#set-language")) $("#set-language").value = savedLang;
+  if (savedLang !== uiLang) {
+    try { localStorage.setItem("sd-lang", savedLang); } catch {}
+    if (!isDemo) { location.reload(); return; }
+  }
   $("#msg-name").textContent = settings.message_sound ? fileName(settings.message_sound) : "Стандартный «динь-дон»";
   $("#snd-file-name").textContent = settings.file_sound ? fileName(settings.file_sound) : "Стандартный перелив";
   $("#snd-notify-name").textContent = settings.notify_sound ? fileName(settings.notify_sound) : "Стандартный колокольчик";
@@ -673,11 +720,10 @@ function renderConv() {
   if (g) {
     const on = g.members.filter((m) => peers.find((p) => p.ip === m)?.online);
     $("#conv-name").textContent = g.name;
-    $("#conv-sub").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><circle cx="9" cy="8" r="3"/><path d="M14,11H4A2,2,0,0,0,2,13v5H6V15H4V13A1,1,0,0,1,5,12H13a1,1,0,0,1,1,1v2H12v3h4V13A2,2,0,0,0,14,11Z"/><circle cx="17" cy="9" r="2.5"/><path d="M20,11.5A1.5,1.5,0,0,0,18.5,10H15a3,3,0,0,1,2,2.82V18H15v3h4V14.82A3,3,0,0,1,20,13Z"/></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length} в сети${liveNow ? ` · <span style="color:#3ddc84">${PHONE_IC} идёт звонок: ${liveNow.members.length}</span>` : ""}`;
+    $("#conv-sub").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length} в сети${liveNow ? ` · <span style="color:#3ddc84">${PHONE_IC} идёт звонок: ${liveNow.members.length}</span>` : ""}`;
     setUiAvatar($("#conv-ava"), groupAva(g, "md").replace('class="ava md', 'id="conv-ava" class="ava md'));
     $("#btn-call").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg> ${liveNow ? "Войти в звонок" : "Группе"}`;
     $("#btn-call").classList.toggle("live-call", !!liveNow);
-    $("#btn-hangup").classList.toggle("hidden", !groupCall);
     return;
   }
   $("#btn-call").innerHTML = '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg> Звонок';
@@ -692,7 +738,6 @@ function renderConv() {
   $("#conv-name").textContent = dispName(p);
   $("#conv-sub").textContent = `${showAddr(liveAddr(p))} · ${p.online ? `в сети · ${p.ping_ms ?? "?"} мс` : "не в сети"}`;
   setUiAvatar($("#conv-ava"), avaHTML(p, "md").replace('class="ava md', 'id="conv-ava" class="ava md'));
-  $("#btn-hangup").classList.toggle("hidden", !currentCall);
 }
 function renderPeerCard() {
   if (deferUi(renderPeerCard)) return;
@@ -705,7 +750,7 @@ function renderPeerCard() {
     const on = g.members.filter((m) => peers.find((p) => p.ip === m)?.online);
     $("#rc-nick").textContent = g.name;
     $("#rc-sub").textContent = g.members.map((m) => { const p = peers.find((x) => x.ip === m); return p ? dispName(p) : m; }).join(", ") || "пустая группа";
-    $("#rc-ping").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><circle cx="9" cy="8" r="3"/><path d="M14,11H4A2,2,0,0,0,2,13v5H6V15H4V13A1,1,0,0,1,5,12H13a1,1,0,0,1,1,1v2H12v3h4V13A2,2,0,0,0,14,11Z"/><circle cx="17" cy="9" r="2.5"/><path d="M20,11.5A1.5,1.5,0,0,0,18.5,10H15a3,3,0,0,1,2,2.82V18H15v3h4V14.82A3,3,0,0,1,20,13Z"/></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length}`;
+    $("#rc-ping").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length}`;
     setUiAvatar($("#rc-avatar"), groupAva(g, "lg").replace('class="ava lg', 'id="rc-avatar" class="ava lg'));
     $("#rc-rename").onclick = renameSel;
     $("#rc-rename").title = "Изменить группу";
@@ -731,7 +776,12 @@ function renderPeerCard() {
   const addrs = peerAddrs(p).map(showAddr).join(", ");
   $("#rc-sub").textContent = p.nickname ? `ник: ${p.nickname} · ${addrs}` : addrs;
   $("#rc-sub").title = peerAddrs(p).length > 1 ? "Один компьютер с несколькими адресами: SafeDrop узнаёт его по ключу устройства" : "";
-  $("#rc-ping").innerHTML = p.online ? `<span style="color:#3ddc84">●</span> в сети · ${p.ping_ms ?? "?"} мс` : `<span style="color:#666">●</span> не в сети`;
+  $("#rc-ping").innerHTML = p.online
+    ? `<span style="color:#3ddc84">●</span> в сети · ${liveAddr(p).startsWith("sd-") ? "через сервер" : "напрямую"} · ${p.ping_ms ?? "?"} мс`
+    : `<span style="color:#666">●</span> не в сети${p.last_seen ? ` · был в ${esc(String(p.last_seen).slice(0, 5))}` : ""}`;
+  $("#rc-ping").title = p.online ? "" : (srvDown()
+    ? "Сервер сейчас недоступен — друг не отвечает и напрямую (LAN, Radmin)"
+    : "Друг не отвечает ни по одному адресу: SafeDrop у него закрыт или нет сети");
   setUiAvatar($("#rc-avatar"), avaHTML(p, "lg").replace('class="ava lg', 'id="rc-avatar" class="ava lg'));
   $("#rc-trust").innerHTML = p.trusted ? '<svg class="ic" viewBox="0 0 24 24" style="color:#f5c518"><path d="M12,2l3.09,6.26L22,9.27l-5,4.87,1.18,6.88L12,17.77l-6.18,3.25L7,14.14,2,9.27l6.91-1.01Z"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2l3.09,6.26L22,9.27l-5,4.87,1.18,6.88L12,17.77l-6.18,3.25L7,14.14,2,9.27l6.91-1.01Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 }
@@ -821,7 +871,7 @@ function renderGroups() {
     d.dataset.gid = g.id;
     const groupTypingKey = `g:${g.id}`;
     const groupTypingText = typingPeers.has(groupTypingKey) && typingPeers.get(groupTypingKey)?.size ? typingLabel(groupTypingKey) : "";
-    d.innerHTML = `${groupAva(g, "sm")}<div class="meta"><b><span class="nm">${esc(g.name)}</span>${groupTypingText ? `<span class="typing-badge" style="margin-left:6px;font-size:11px;color:#3ddc84;">${esc(groupTypingText)}</span>` : ""}</b><small><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><circle cx="9" cy="8" r="3"/><path d="M14,11H4A2,2,0,0,0,2,13v5H6V15H4V13A1,1,0,0,1,5,12H13a1,1,0,0,1,1,1v2H12v3h4V13A2,2,0,0,0,14,11Z"/><circle cx="17" cy="9" r="2.5"/><path d="M20,11.5A1.5,1.5,0,0,0,18.5,10H15a3,3,0,0,1,2,2.82V18H15v3h4V14.82A3,3,0,0,1,20,13Z"/></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on}${live ? ` · <span style="color:#3ddc84">${PHONE_IC} звонок: ${live.members.length}</span>` : ""}${busy ? ' · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg>' : ""}${unread[`g:${g.id}`] ? ` · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M20,2H4A2,2,0,0,0,2,4V22l4-4H20a2,2,0,0,0,2-2V4A2,2,0,0,0,20,2Z"/></svg>${unread[`g:${g.id}`]}` : ""}</small></div>`;
+    d.innerHTML = `${groupAva(g, "sm")}<div class="meta"><b><span class="nm">${esc(g.name)}</span>${groupTypingText ? `<span class="typing-badge" style="margin-left:6px;font-size:11px;color:#3ddc84;">${esc(groupTypingText)}</span>` : ""}</b><small><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on}${live ? ` · <span style="color:#3ddc84">${PHONE_IC} звонок: ${live.members.length}</span>` : ""}${busy ? ' · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg>' : ""}${unread[`g:${g.id}`] ? ` · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M20,2H4A2,2,0,0,0,2,4V22l4-4H20a2,2,0,0,0,2-2V4A2,2,0,0,0,20,2Z"/></svg>${unread[`g:${g.id}`]}` : ""}</small></div>`;
     d.onclick = () => selectGroup(g.id);
     box.appendChild(d);
   }
@@ -1467,7 +1517,7 @@ function renderChat({ preserveScroll = false } = {}) {
   if (!list.length) {
     chatWindowFirstId = null; chatWindowStart = 0;
     if (!hint) pauseMediaIn(box);
-    if (!hint) box.innerHTML = `<div class="empty-hint">Это начало переписки с <b>${esc(title)}</b>. Сообщения летят напрямую, без серверов. <svg class="ic" viewBox="0 0 24 24"><path d="M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10,10-4.48,10-10S17.52,2,12,2Zm0,18c-4.41,0-8-3.59-8-8s3.59-8,8-8,8,3.59,8,8-3.59,8-8,8Z"/><path d="M12,6c-3.31,0-6,2.69-6,6s2.69,6,6,6,6-2.69,6-6-2.69-6-6-6Zm0,10c-2.21,0-4-1.79-4-4s1.79-4,4-4,4,1.79,4,4-1.79,4-4,4Z"/></svg></div>`;
+    if (!hint) box.innerHTML = `<div class="empty-hint">Это начало переписки с <b>${esc(title)}</b>. Сообщения идут напрямую или через твой сервер. <svg class="ic" viewBox="0 0 24 24"><path d="M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10,10-4.48,10-10S17.52,2,12,2Zm0,18c-4.41,0-8-3.59-8-8s3.59-8,8-8,8,3.59,8,8-3.59,8-8,8Z"/><path d="M12,6c-3.31,0-6,2.69-6,6s2.69,6,6,6,6-2.69,6-6-2.69-6-6-6Zm0,10c-2.21,0-4-1.79-4-4s1.79-4,4-4,4,1.79,4,4-1.79,4-4,4Z"/></svg></div>`;
     updateChatBottomButton();
     return;
   }
@@ -3008,7 +3058,16 @@ const SOFT_SOUNDS = {
   message: [[880, 0, 0.22, 0.16], [1318.5, 0.08, 0.34, 0.13]],
   file: [[784, 0, 0.18, 0.12], [987.8, 0.09, 0.18, 0.12], [1318.5, 0.18, 0.46, 0.14]],
   notify: [[1046.5, 0, 0.7, 0.13], [1568, 0, 0.5, 0.045], [1318.5, 0.16, 0.6, 0.08]],
+  // кладёшь трубку
+  end_soft: [[659.3, 0, 0.22, 0.14], [440, 0.12, 0.42, 0.13]],
+  end_chime: [[880, 0, 0.2, 0.12], [659.3, 0.11, 0.22, 0.12], [523.3, 0.22, 0.5, 0.13]],
+  end_drop: [[392, 0, 0.12, 0.17], [261.6, 0.07, 0.34, 0.15]],
+  end_busy: [[425, 0, 0.2, 0.12], [425, 0.32, 0.2, 0.12], [425, 0.64, 0.2, 0.12]],
 };
+function playCallEndSound(name) {
+  const m = name || settings?.call_end_melody || "soft";
+  if (m !== "off") softChime("end_" + m);
+}
 function softChime(name) {
   if (!settings?.sound) return;
   const notes = SOFT_SOUNDS[name]; if (!notes) return;
@@ -3273,7 +3332,7 @@ async function flushInIce() {
 }
 function ensurePC(peerIp) {
   if (pc) return pc;
-  pc = new RTCPeerConnection(rtcConfig());
+  pc = new RTCPeerConnection(rtcConfig(peerIp));
   pc.onicecandidate = (e) => {
     if (!e.candidate) return;
     if (currentCall === peerIp) sendIce(peerIp, e.candidate);
@@ -3295,7 +3354,6 @@ function showCallUI(peerIp) {
   bindSharesToCall(screenCallId(), [peerIp]);
   flushOutIce(peerIp); // отправить накопившиеся кандидаты
   ringbackStop();
-  $("#btn-hangup").classList.remove("hidden");
   startCallTimer(); renderConv(); renderCallPanel(); renderCallStage(); updateVoiceBar(); updateBusy();
 }
 function hideCallUI() {
@@ -3313,7 +3371,6 @@ function hideCallUI() {
   currentCall = null; clearInterval(callTimer); ringbackStop(); ringbackStop();
   try { wtEndCall(); } catch (e) { console.error("watch end", e); }
   iceOutBuf = []; iceInBuf = [];
-  $("#btn-hangup").classList.add("hidden");
   $("#call-panel").classList.add("hidden");
   monDrop("me");
   if (pc) { try { pc.close(); } catch {} pc = null; }
@@ -3386,13 +3443,23 @@ function linuxVoiceOffer(desc) {
     return { type: desc.type, sdp: lines.filter((l, i) => i < first || l !== msid[0]).join("\r\n") };
   } catch { return desc; }
 }
-function rtcConfig() {
-  // через сервер: только TURN этого сервера (relay), прямых путей не ищем
+// Друг доступен через сервер: у него есть адрес sd- и он сейчас подключён к серверу.
+function peerOnServer(ip) {
+  const p = peers.find((x) => x.ip === ip || x.ips?.includes(ip));
+  const ids = new Set((srv.peers || []).map((x) => "sd-" + x.id));
+  return peerAddrs(p || { ip }).some((a) => ids.has(a));
+}
+function rtcConfig(peerIp) {
+  const stun = settings?.stun_enabled ? [{ urls: "stun:stun.l.google.com:19302" }] : [];
+  // сервер на связи: звоним через его TURN (relay). Друг без сервера (Radmin/LAN)
+  // TURN не увидит — с ним ищем и прямые пути, TURN остаётся запасным.
   if (srvIce.mode === "server") {
-    if (srvIce.urls) return { iceServers: [{ urls: srvIce.urls, username: srvIce.username, credential: srvIce.credential }], iceTransportPolicy: "relay", bundlePolicy: "max-bundle" };
+    const turn = srvIce.urls ? [{ urls: srvIce.urls, username: srvIce.username, credential: srvIce.credential }] : [];
+    if (peerIp && !peerOnServer(peerIp)) return { iceServers: [...turn, ...stun], bundlePolicy: "max-bundle" };
+    if (turn.length) return { iceServers: turn, iceTransportPolicy: "relay", bundlePolicy: "max-bundle" };
     return { iceServers: [], bundlePolicy: "max-bundle" };
   }
-  return { iceServers: settings?.stun_enabled ? [{ urls: "stun:stun.l.google.com:19302" }] : [], bundlePolicy: "max-bundle" };
+  return { iceServers: stun, bundlePolicy: "max-bundle" };
 }
 
 // ---------- режим «через сервер» (вкладка «Сервер») ----------
@@ -3414,8 +3481,7 @@ function renderServer(st) {
   const prevMode = srv.mode;
   if (st) srv = st;
   const server = srv.mode === "server";
-  $("#srv-mode-p2p").checked = !server;
-  $("#srv-mode-server").checked = server;
+  const online = server && srv.state === "online";
   if (document.activeElement !== $("#srv-addr")) $("#srv-addr").value = srv.addr || "";
   if (document.activeElement !== $("#srv-pass")) $("#srv-pass").value = srv.pass || "";
   const labels = { off: "нет связи", connecting: "подключение…", online: "подключён", error: "ошибка" };
@@ -3423,10 +3489,12 @@ function renderServer(st) {
   badge.textContent = server ? (labels[srv.state] || srv.state || "") : "";
   badge.className = "srv-badge" + (!server ? "" : srv.state === "online" ? " on" : srv.state === "connecting" ? " wait" : " err");
   const brand = $("#brand-mode");
-  brand.textContent = server ? "Сервер" : "P2P";
-  brand.classList.toggle("srv", server);
+  brand.innerHTML = uiIcon(online ? "server" : "direct") + (online ? " Сервер" : " Напрямую");
+  brand.classList.toggle("srv", online);
+  brand.title = online ? "Связь через сервер SafeDrop; с друзьями без сервера — напрямую"
+    : server ? "Сервер сейчас недоступен — пока работаем напрямую (LAN, Radmin)" : "Сервер не подключён — работаем напрямую (LAN, Radmin)";
   let text = "", cls = "";
-  if (!server) text = "Сервер не используется: SafeDrop работает напрямую (LAN, Radmin).";
+  if (!server) text = "Сервер не подключён: SafeDrop работает напрямую (LAN, Radmin).";
   else if (srv.state === "online") {
     cls = "on";
     text = `Подключён к ${esc(srv.addr)}${srv.server_ver ? ` · сервер ${esc(srv.server_ver)}` : ""}${srv.rtt_ms != null ? ` · ${srv.rtt_ms} мс` : ""}`
@@ -3437,7 +3505,7 @@ function renderServer(st) {
     // отказ сервера (пароль) и смена его ключа сами не пройдут — нужен пользователь
     const waits = !!srv.pending_fp || /^Сервер отказал/.test(srv.error || "");
     const next = srv.pending_fp ? "сверь ключ с владельцем сервера и нажми «Доверять новому ключу»" : waits ? "исправь и нажми «Подключиться»" : "повтор автоматически";
-    text = `${esc(srv.error || "Нет связи с сервером")} — ${next}`;
+    text = `${esc(srv.error || "Нет связи с сервером")} — ${next}. Пока работаем напрямую (LAN, Radmin).`;
   }
   const se = $("#srv-state");
   se.innerHTML = text;
@@ -3549,11 +3617,9 @@ async function srvApply(mode) {
   if (mode === "server" && !addr) { toast("Впиши адрес сервера", true); $("#srv-addr").focus(); renderServer(); return; }
   try {
     renderServer(await invoke("server_configure", { mode, addr, pass }));
-    toast(mode === "server" ? "Режим: через сервер" : "Режим: напрямую (P2P)");
+    toast(mode === "server" ? "Подключаемся к серверу — дальше всё пойдёт через него" : "Сервер отключён — работаем напрямую (LAN, Radmin)");
   } catch (e) { toast("" + e, true); renderServer(); }
 }
-$("#srv-mode-p2p").onchange = () => srvApply("p2p");
-$("#srv-mode-server").onchange = () => srvApply("server");
 $("#srv-connect").onclick = () => srvApply("server");
 $("#srv-disconnect").onclick = () => srvApply("p2p");
 $("#srv-addr").onkeydown = (e) => { if (e.key === "Enter") srvApply("server"); };
@@ -3727,15 +3793,13 @@ function renderCallPanel() {
   }
   renderShareList();
 }
-$("#cp-mute").onclick = toggleMic;
 $("#cp-micvol").addEventListener("input", (e) => { settings.mic_volume = Number(e.target.value); applyMicVolume(); });
 $("#cp-micvol").addEventListener("change", () => invoke("save_settings", { settings }).catch(() => {}));
-$("#cp-hang").onclick = () => { if (groupCall) hangupGroup(); else hangup(); };
 $("#cp-close").onclick = () => { $("#call-panel").classList.add("hidden"); syncCallScreenControls(); };
 document.addEventListener("pointerdown", (e) => {
   const panel = $("#call-panel");
   if (!panel || panel.classList.contains("hidden")) return;
-  if (panel.contains(e.target) || e.target.closest?.("#vb-panel") || e.target.closest?.("#cp-users")) return;
+  if (panel.contains(e.target) || e.target.closest?.("#vb-panel") || e.target.closest?.("#cs-panel") || e.target.closest?.("#cp-users")) return;
   panel.classList.add("hidden");
 });
 
@@ -3837,7 +3901,7 @@ function renderCallStage() {
   box.innerHTML = "";
   const myLetter = ((profile.nickname || settings?.device_name || "?"))[0].toUpperCase();
   const me = document.createElement("div");
-  me.innerHTML = tileHTML({ key: "me", ava: `<span class="ava lg"><span>${avaInner(profile.avatar, myLetter)}</span></span>`, name: "Ты", sub: deafened ? "звук выключен" : (micIsMuted() ? "мут" : "в звонке"), mic: micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>' });
+  me.innerHTML = tileHTML({ key: "me", ava: `<span class="ava lg"><span>${avaInner(profile.avatar, myLetter)}</span></span>`, name: "Ты", sub: deafened ? "звук выключен" : (micIsMuted() ? "мут" : "в звонке"), mic: uiIcon(micIsMuted() ? "mic-off" : "mic") });
   box.appendChild(me.firstChild);
   const addPeer = (ip) => {
     const p = peers.find((x) => x.ip === ip);
@@ -3863,7 +3927,7 @@ function renderCallStage() {
     pv.className = "mini-prev"; pv.muted = true; pv.playsInline = true; pv.srcObject = s.stream;
     pv.play().catch(() => {});
     d.insertBefore(pv, d.querySelector("small"));
-    d.onclick = (e) => { if (e.target.closest(".mini-prev")) return; switchSeg("screens"); };
+    d.onclick = (e) => { if (e.target.closest(".mini-prev")) return; callScreenOpen = true; renderCallScreen(); };
     box.appendChild(d);
   }
   for (const [id, v] of Object.entries(views)) {
@@ -3919,6 +3983,7 @@ function switchSeg(name) {
 }
 $("#btn-files-pane").onclick = () => switchSeg($("#files-pane").classList.contains("hidden") ? "files" : "chat");
 function updateVoiceBar() {
+  try { updateScreenBtn(); } catch {}
   const bar = $("#voice-bar"); if (!bar) return;
   if (!inVoice()) { bar.classList.add("hidden"); $("#vb-watch").classList.add("hidden"); renderCallScreen(); return; }
   bar.classList.remove("hidden"); $("#vb-watch").classList.remove("hidden");
@@ -3930,13 +3995,11 @@ function updateVoiceBar() {
   renderCallScreen();
 }
 function syncVbMic() {
-  const b = $("#vb-mic"); if (b) { b.innerHTML = micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>'; b.classList.toggle("off", micIsMuted()); }
-  const m = $("#me-mic"); if (m) m.innerHTML = micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>';
-  const c = $("#cp-mute"); if (c) c.innerHTML = micIsMuted() ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M12,2a3,3,0,0,0-3,3v6a3,3,0,0,0,6,0V5A3,3,0,0,0,12,2Z"/><path d="M19,10v1a7,7,0,0,1-14,0V10H3v1a9,9,0,0,0,8,8.94V22h2V19.94A9,9,0,0,0,21,11V10Z"/></svg>';
+  const b = $("#vb-mic"); if (b) { b.innerHTML = uiIcon(micIsMuted() ? "mic-off" : "mic"); b.classList.toggle("off", micIsMuted()); }
   syncCallScreenControls();
 }
 function syncVbDeaf() {
-  const b = $("#vb-deaf"); if (b) { b.innerHTML = deafened ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><path d="M16.5,12a4.5,4.5,0,0,0-2.5-4v8A4.5,4.5,0,0,0,16.5,12Z"/></svg>'; b.classList.toggle("off", deafened); }
+  const b = $("#vb-deaf"); if (b) { b.innerHTML = uiIcon(deafened ? "sound-off" : "sound"); b.classList.toggle("off", deafened); }
   syncCallScreenControls();
 }
 let callScreenOpen = true;
@@ -3945,12 +4008,6 @@ function onCallScreenEsc(e) {
   if (e.key !== "Escape" || !callScreenOpen) return;
   if (document.querySelector(".overlay:not(.hidden)")) return;
   if (!$("#call-panel")?.classList.contains("hidden")) return;
-  const menu = $("#cs-menu");
-  if (menu && !menu.classList.contains("hidden")) {
-    menu.classList.add("hidden");
-    e.preventDefault();
-    return;
-  }
   e.preventDefault();
   callScreenOpen = false;
   renderCallScreen();
@@ -3968,16 +4025,12 @@ function syncCallScreenControls() {
   const mic = $("#cs-mic");
   if (mic) {
     mic.classList.toggle("off", micIsMuted());
-    mic.innerHTML = micIsMuted()
-      ? '<svg viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>'
-      : '<svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1H3v1a9 9 0 0 0 8 8.9V22h2v-2.1a9 9 0 0 0 8-8.9v-1z"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
+    mic.innerHTML = uiIcon(micIsMuted() ? "mic-off" : "mic", "") + '<svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
   }
   const deaf = $("#cs-deaf");
   if (deaf) {
     deaf.classList.toggle("off", deafened);
-    deaf.innerHTML = deafened
-      ? '<svg viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>'
-      : '<svg viewBox="0 0 24 24"><path d="M12 2a9 9 0 0 0-9 9v7a3 3 0 0 0 3 3h2v-8H5v-2a7 7 0 0 1 14 0v2h-3v8h2a3 3 0 0 0 3-3v-7a9 9 0 0 0-9-9z"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
+    deaf.innerHTML = uiIcon(deafened ? "sound-off" : "sound", "") + '<svg class="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
   }
   const cam = $("#cs-cam");
   if (cam) cam.classList.toggle("off", Object.values(myShares).some((s) => s.kind === "camera"));
@@ -4004,7 +4057,7 @@ function callBadgeInfo() {
     const title = p ? dispName(p) : currentCall;
     return { title, av: p ? dispAva(p) : "", letter: (title || "?")[0].toUpperCase() };
   }
-  return { title: "Звонок", av: "", letter: "S" };
+  return { title: t("Звонок"), av: "", letter: "S" };
 }
 function renderCallScreenStage() {
   const box = $("#cs-stage"), sharesBox = $("#cs-shares"), peopleBox = $("#cs-people");
@@ -4072,7 +4125,7 @@ function renderCallScreenStage() {
     const tile = document.createElement("div");
     tile.className = "cs-person" + (person.state ? " not-in" : "");
     tile.dataset.spk = person.key;
-    tile.innerHTML = `${person.ava}<b>${esc(person.name)}</b>${person.state ? `<small class="cs-state">${esc(person.state)}</small>` : ""}${person.muted ? '<span class="cs-mic"><svg viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>' : ""}`;
+    tile.innerHTML = `${person.ava}<b>${esc(person.name)}</b>${person.state ? `<small class="cs-state">${esc(person.state)}</small>` : ""}${person.muted ? `<span class="cs-mic">${uiIcon("mic-off", "")}</span>` : ""}`;
     peopleBox.appendChild(tile);
   }
   box.classList.toggle("single", !shares.length && people.length === 1);
@@ -4086,6 +4139,8 @@ function renderCallScreen() {
   document.body.classList.toggle("call-compact", inVoice() && !callScreenOpen);
   syncCallScreenEsc(active);
   if (!active) {
+    document.body.classList.remove("cs-side-chat");
+    $("#cs-chat")?.classList.remove("on");
     const sb = $("#cs-shares"), pb = $("#cs-people");
     if (sb) sb.innerHTML = "";
     if (pb) pb.innerHTML = "";
@@ -4115,25 +4170,50 @@ $("#vb-deaf").onclick = toggleDeafen;
 $("#vb-screen").onclick = startScreen;
 $("#vb-cam").onclick = startCamera;
 $("#vb-panel").onclick = () => $("#call-panel").classList.toggle("hidden");
-$("#vb-hang").onclick = () => { if (groupCall) hangupGroup(); else hangup(); };
+$("#vb-hang").onclick = () => { playCallEndSound(); if (groupCall) hangupGroup(); else hangup(); };
 $("#vb-open").onclick = () => { callScreenOpen = true; renderCallScreen(); };
 $("#cs-mic").onclick = toggleMic;
 $("#cs-deaf").onclick = toggleDeafen;
 $("#cs-cam").onclick = startCamera;
 $("#cs-screen").onclick = startScreen;
 $("#cs-panel").onclick = () => { $("#call-panel").classList.toggle("hidden"); syncCallScreenControls(); };
-$("#cs-hang").onclick = () => { if (groupCall) hangupGroup(); else hangup(); };
-$("#cs-chat").onclick = () => { callScreenOpen = false; renderCallScreen(); };
-$("#cs-more").onclick = (e) => { e.stopPropagation(); $("#cs-menu").classList.toggle("hidden"); };
-$("#cs-menu-chat").onclick = () => { $("#cs-menu").classList.add("hidden"); callScreenOpen = false; renderCallScreen(); };
-$("#cs-menu-files").onclick = () => { $("#cs-menu").classList.add("hidden"); callScreenOpen = false; renderCallScreen(); switchSeg("files"); };
-$("#cs-menu-panel").onclick = () => { $("#cs-menu").classList.add("hidden"); $("#call-panel").classList.toggle("hidden"); };
+$("#cs-hang").onclick = () => { playCallEndSound(); if (groupCall) hangupGroup(); else hangup(); };
+// Чат рядом: экран звонка уходит в левую половину окна, справа — чат этого
+// звонка (группы или собеседника), в него можно писать, не выходя из звонка.
+async function toggleCallSideChat(force) {
+  const on = force ?? !document.body.classList.contains("cs-side-chat");
+  document.body.classList.toggle("cs-side-chat", on);
+  $("#cs-chat")?.classList.toggle("on", on);
+  if (!on) return;
+  try {
+    if (groupCall && selGroup !== groupCall.id) await selectGroup(groupCall.id);
+    else if (currentCall && selectedIp !== currentCall) await selectPeer(currentCall);
+  } catch {}
+  switchSeg("chat");
+  $("#chat-input")?.focus();
+}
+$("#cs-chat").onclick = () => toggleCallSideChat();
+$("#cs-min").onclick = () => { callScreenOpen = false; renderCallScreen(); };
+// Иконки кнопок из набора System UI Line Icons (src/ui-icons.js): первая иконка
+// кнопки меняется на новую, текст и стрелка выбора остаются.
+const UI_STATIC_ICONS = [
+  ["#btn-details", "settings"], ["#btn-add", "user-add"], ["#btn-scan", "scan"], ["#btn-group-add", "users"],
+  ["#btn-clear-chat", "trash"], ["#btn-msg-search", "search"], ["#btn-search-global", "search"], ["#cs-search", null],
+  ["#vb-cam", "camera"], ["#cs-cam", "camera"], ["#vb-watch", "watch"], ["#cs-yt", "watch"],
+  ["#vb-browser", "browser"], ["#cs-browser", "browser"], ["#vb-screen", "cast"], ["#cs-screen", "cast"],
+  ["#vb-panel", "volumes"], ["#cs-panel", "volumes"], ["#cs-chat", "chat"],
+  ["#btn-files-pane", "files"], ["#cs-min", "close-call"], ["#btn-notif-win", "bell"],
+];
+function applyUiIcons() {
+  for (const [sel, name] of UI_STATIC_ICONS) {
+    const el = sel === "#cs-search" ? document.querySelector(".cs-search") : document.querySelector(sel);
+    const old = el?.querySelector("svg:not(.chev)");
+    if (!old) continue;
+    old.outerHTML = uiIcon(name || "search", (old.getAttribute("class") || "").replace(/\bui\b/, "").trim());
+  }
+}
+applyUiIcons();
 $("#cs-search").addEventListener("input", renderCallScreenStage);
-document.addEventListener("pointerdown", (e) => {
-  const menu = $("#cs-menu");
-  if (!menu || menu.classList.contains("hidden")) return;
-  if (!e.target.closest?.("#cs-menu") && !e.target.closest?.("#cs-more")) menu.classList.add("hidden");
-});
 
 // ---------- отладка WebRTC (SAFEDROP_RTC_DEBUG=1): сводка getStats в лог ----------
 async function rtcStatsLine(name, c) {
@@ -4237,7 +4317,7 @@ function queueMeshOffer(ip, sdp, group) {
 }
 function ensureGPC(peerIp) {
   if (gpc[peerIp]?.pc) return gpc[peerIp].pc;
-  const c = new RTCPeerConnection(rtcConfig());
+  const c = new RTCPeerConnection(rtcConfig(peerIp));
   gpc[peerIp] = { pc: c };
   c.onicecandidate = (e) => {
     if (!e.candidate) return;
@@ -4322,7 +4402,6 @@ function showGroupUI() {
   }
   callScreenOpen = true;
   bindSharesToCall(screenCallId(), groupCall?.members || []);
-  $("#btn-hangup").classList.remove("hidden");
   startCallTimer(); renderConv(); renderCallPanel(); renderCallStage(); updateVoiceBar(); updateBusy();
   if (groupCall) { delete groupCallLive[groupCall.id]; scheduleGroupCallState(); }
 }
@@ -4549,7 +4628,6 @@ function endGroupCall(silent) {
   if (!currentCall) {
     clearInterval(callTimer);
     const t = $("#vb-time"); if (t) t.textContent = "00:00";
-    $("#btn-hangup").classList.add("hidden");
     $("#call-panel").classList.add("hidden");
   }
   if (hadCall && !silent) toast("Групповой звонок завершён");
@@ -4765,7 +4843,7 @@ async function startShareStream(stream, label, withAudio, kind = "screen", audio
   stream.getVideoTracks()[0]?.addEventListener("ended", () => stopShare(shareId));
   for (const ip of targets) {
     try {
-      const c = new RTCPeerConnection(rtcConfig());
+      const c = new RTCPeerConnection(rtcConfig(ip));
       myShares[shareId].pcs[ip] = c;
       myShares[shareId].pcsAt[ip] = Date.now();
       const senders = [];
@@ -4796,9 +4874,6 @@ async function startShareStream(stream, label, withAudio, kind = "screen", audio
   toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M14,10V22H4a2,2,0,0,1-2-2V10Z'/><path d='M22,10V20a2,2,0,0,1-2,2H16V10Z'/><path d='M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z'/></svg> ${kind === "camera" ? "Камера включена" : "Показываешь экран"} (${targets.length})${withAudio ? " со звуком" : ""}`);
 }
 function updateScreenBtn() {
-  const b = $("#btn-screen"); if (!b) return;
-  const onScreen = Object.values(myShares).some((s) => s.kind !== "camera");
-  b.innerHTML = onScreen ? '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M6,6H18V18H6Z"/></svg> Стоп' : '<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M14,10V22H4a2,2,0,0,1-2-2V10Z"/><path d="M22,10V20a2,2,0,0,1-2,2H16V10Z"/><path d="M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z"/></svg> Экран';
   syncCallScreenControls();
 }
 async function stopShare(shareId, notifyPeers = true) {
@@ -4843,7 +4918,7 @@ $("#btn-share-dbg").onclick = () => {
 };
 async function acceptScreenView({ ip, sdp, share_id, label, call_id }) {
   if (views[share_id]) return;
-  const c = new RTCPeerConnection(rtcConfig());
+  const c = new RTCPeerConnection(rtcConfig(ip));
   const stream = new MediaStream();
   views[share_id] = { pc: c, ip, label: label || `Экран • ${ip}`, callId: call_id || "", stream, volume: 100, muted: false, inbuf: takeEarlyIce("s:" + share_id), createdAt: Date.now(), firstTrackAt: 0 };
   c.ontrack = (e) => {
@@ -5134,11 +5209,107 @@ function renderShareList() {
   if (!box.children.length) box.innerHTML = `<div class="muted">Нет демонстраций.</div>`;
 }
 
+// ---------- настройки на весь экран, как в Discord ----------
+// Слева — разделы, справа — выбранный раздел. «Внешний вид и темы» открывается
+// в прежней боковой панели: так фон и цвета видно сразу, пока их настраиваешь.
+const SET_NAV_GROUPS = [
+  ["", ["sec-language"]],
+  ["Пользователь", ["sec-profile"]],
+  ["Связь", ["sec-server", "sec-net"]],
+  ["Приложение", ["sec-call", "sec-audio", "sec-notif", "sec-chat", "sec-files", "sec-system"]],
+  ["Оформление", ["sec-appearance"]],
+  ["", ["sec-about"]],
+];
+let setSection = "sec-language";
+function isMobileUi() { return document.documentElement.classList.contains("mobile"); }
+function settingsFull() { return document.body.classList.contains("settings-full"); }
+function buildSettingsNav() {
+  const det = $("#details");
+  if (!det || $("#set-nav") || isMobileUi()) return;
+  const nav = document.createElement("nav");
+  nav.id = "set-nav";
+  for (const [title, ids] of SET_NAV_GROUPS) {
+    if (title) { const h = document.createElement("h4"); h.textContent = title; nav.appendChild(h); }
+    for (const id of ids) {
+      const sum = document.querySelector(`#${id} > summary`);
+      if (!sum) continue;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "set-nav-item"; b.dataset.sec = id;
+      b.textContent = [...sum.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim();
+      b.onclick = () => showSettingsSection(id);
+      nav.appendChild(b);
+    }
+  }
+  const close = document.createElement("button");
+  close.id = "set-close"; close.type = "button"; close.title = "Закрыть (Esc)"; close.textContent = "✕";
+  close.onclick = closeSettings;
+  det.append(nav, close);
+  const back = document.createElement("button");
+  back.id = "set-back-full"; back.type = "button"; back.textContent = "← Все настройки";
+  back.onclick = () => showSettingsSection("sec-language");
+  const sum = $("#sec-appearance > summary");
+  sum?.after(back);
+}
+// в полноэкранном режиме открыт ровно один раздел — выбранный слева
+function applySettingsSection() {
+  if (!settingsFull()) return;
+  accProgrammatic = true;
+  document.querySelectorAll("#settings-acc details.set-sec").forEach((d) => { d.open = d.id === setSection; });
+  setTimeout(() => { accProgrammatic = false; }, 0);
+  document.querySelectorAll("#set-nav .set-nav-item").forEach((b) => b.classList.toggle("active", b.dataset.sec === setSection));
+}
+function placeSettings() {
+  const tb = $("#topbar");
+  if (tb) $("#details").style.setProperty("--set-top", Math.round(tb.getBoundingClientRect().bottom + 8) + "px");
+}
+function showSettingsSection(id) {
+  setSection = id;
+  if (isMobileUi()) return;
+  const full = id !== "sec-appearance";
+  document.body.classList.toggle("settings-full", full);
+  document.body.classList.toggle("settings-side", !full);
+  const inp = $("#set-search");
+  if (inp?.value) { inp.value = ""; restoreSettingsSearch(); }
+  if (full) {
+    placeSettings();
+    applySettingsSection();
+    const acc = $("#settings-acc"); if (acc) acc.scrollTop = 0;
+  } else {
+    accProgrammatic = true;
+    document.querySelectorAll("#settings-acc details.set-sec").forEach((d) => { d.open = d.id === id; });
+    setTimeout(() => { accProgrammatic = false; }, 0);
+    $("#details").scrollTop = 0;
+  }
+}
+function closeSettings() {
+  if (document.body.classList.contains("details-open")) $("#btn-details").click();
+}
+buildSettingsNav();
+window.addEventListener("resize", () => { if (settingsFull()) placeSettings(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !settingsFull()) return;
+  if (document.querySelector(".overlay:not(.hidden)")) return;
+  e.preventDefault();
+  closeSettings();
+});
+
+$("#set-language").onchange = async (e) => {
+  settings.language = e.target.value === "ru" ? "ru" : "en";
+  try { await invoke("save_settings", { settings }); } catch {}
+  try { localStorage.setItem("sd-lang", settings.language); } catch {}
+  location.reload();
+};
+
 // ---------- wire UI ----------
 $("#peer-search").addEventListener("input", renderContacts);
 $("#btn-details").onclick = () => {
   const open = document.body.classList.toggle("details-open");
   if (open) previewCamera(); else stopCameraPreview();
+  // настройки открываются на весь экран (оформление — в боковой панели)
+  if (open && !isMobileUi()) showSettingsSection(setSection === "sec-appearance" ? "sec-language" : setSection);
+  if (!open) document.body.classList.remove("settings-full", "settings-side");
+  // закрыли настройки — все разделы свёрнуты к следующему открытию
+  if (!open) document.querySelectorAll("#details details[open]").forEach((d) => { d.open = false; });
 };
 try {
   navigator.mediaDevices?.addEventListener("devicechange", () => {
@@ -5163,11 +5334,6 @@ async function addPeerDlg() {
 }
 $("#btn-add").onclick = addPeerDlg;
 $("#btn-call").onclick = () => { if (selGroup) startGroupCall(curGroup()); else startCall(selectedIp); };
-$("#rc-call").onclick = () => { if (selGroup) startGroupCall(curGroup()); else startCall(selectedIp); };
-$("#btn-screen").onclick = startScreen;
-$("#btn-hangup").onclick = () => hangup();
-$("#btn-hangup").onclick = () => { if (groupCall) hangupGroup(); else hangup(); };
-$("#me-mic").onclick = toggleMic;
 async function pickAndSend() {
   if (!selectedIp && !selGroup) return toast("Сначала выбери контакт или группу", true);
   try {
@@ -5175,8 +5341,6 @@ async function pickAndSend() {
     await sendPaths(selectedIp, paths);
   } catch (e) { toast("" + e, true); }
 }
-$("#btn-sendfile").onclick = pickAndSend;
-$("#rc-send").onclick = pickAndSend;
 $("#btn-pick-files").onclick = pickAndSend;
 // скрепка в чате: аудио, видео и картинки — сообщением прямо в чат, остальное — файлом
 async function pickAndAttach() {
@@ -5568,6 +5732,14 @@ $("#btn-call-join-clear").onclick = async () => {
     toast("Стандартный звук ответа включён");
   } catch (e) { toast("" + e, true); }
 };
+document.querySelectorAll("[data-call-end]").forEach((b) => {
+  b.onclick = async () => {
+    settings.call_end_melody = b.dataset.callEnd;
+    document.querySelectorAll("[data-call-end]").forEach((x) => x.classList.toggle("active", x === b));
+    playCallEndSound(b.dataset.callEnd);
+    try { await invoke("save_settings", { settings }); } catch (e) { toast("Не сохранилось: " + e, true); }
+  };
+});
 document.querySelectorAll("[data-call-leave]").forEach((b) => {
   b.onclick = async () => {
     settings.call_leave_melody = b.dataset.callLeave;
@@ -5719,7 +5891,7 @@ function collectTheme() {
     message_peer_color: themeColor("th-message-peer", old.message_peer_color), input_color: themeColor("th-input", old.input_color, "rgba(0,0,0,.35)"),
   };
 }
-document.querySelectorAll("#sec-appearance input[id^='th-'], #sec-appearance select, #th-css").forEach((el) => el.addEventListener("input", () => {
+document.querySelectorAll("#sec-appearance input[id^='th-'], #sec-appearance select:not([id^='call-']), #th-css").forEach((el) => el.addEventListener("input", () => {
   if (el.id === "th-bg-gradient-css") {
     const valid = CSS.supports("background-image", el.value);
     el.setCustomValidity(valid ? "" : "Нужно корректное выражение градиента");
@@ -6059,6 +6231,7 @@ $("#cm-accept").onclick = async () => {
   acceptCall();
 };
 $("#cm-decline").onclick = async () => {
+  playCallEndSound();
   if (pendingOffer?.group?.id) {
     const gr = pendingOffer.group;
     groupCallLive[gr.id] = { notified: true, session: gr.session || "", name: gr.name || "", initiator: gr.initiator || pendingOffer.ip, by: { [pendingOffer.ip]: { members: [pendingOffer.ip], at: Date.now() } } };
@@ -6171,6 +6344,17 @@ $("#btn-mic-req").onclick = requestMic;
 // ---------- аудио в чате ----------
 const AUDIO_EXT = /\.(mp3|wav|ogg|m4a|flac)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
+// Голосовое/видео догрузилось после сообщения: пересобрать его строку, чтобы
+// плеер открыл уже лежащий на диске файл.
+function refreshChatMedia(name) {
+  if (!name) return;
+  let hit = false;
+  document.querySelectorAll("#messages .msgrow[data-mid]").forEach((row) => {
+    const a = row._sdRow?.audio;
+    if (a && fileName(a) === name) { pauseMediaIn(row); row.remove(); hit = true; }
+  });
+  if (hit) renderChat({ preserveScroll: true });
+}
 // Аудио в чат: сначала сам файл (под уникальным именем — у получателя может
 // лежать другой файл с тем же), потом сообщение. Адресат фиксируется в начале:
 // переключение чата во время передачи не уводит сообщение другому.
@@ -6184,32 +6368,16 @@ async function sendAudioToChat(path, opts = {}) {
   const targets = group
     ? (group.members || []).filter((ip) => ip !== myIp && peers.find((p) => p.ip === ip)?.online)
     : [peerIp];
-  if (!targets.length) { toast("Нет получателей в сети", true); return null; }
   let audio = path;
   try { audio = await invoke("stage_chat_audio", { path }); } catch {}
   const what = isChatVideo(audio) ? "видео" : /^safedrop-voice-/i.test(fileName(audio)) ? "голосовое" : "аудио";
   // Личный чат: друг не в сети или связь оборвалась — сообщение всё равно
   // сохраняется со статусом «отправлено», и Rust (flush_pending_for_peer) пришлёт
   // сначала файл, потом сообщение, когда друг появится. Как с обычным текстом.
-  const offline = !group && !peers.find((p) => p.ip === peerIp)?.online;
-  let ok = 0, queued = false;
-  if (offline) queued = true;
-  else {
-    toast(`Отправка: ${what} ${fileName(audio)}…`);
-    for (const t of targets) {
-      try { await invoke("send_file", { peerIp: t, filePath: audio }); ok++; }
-      catch (e) { if (group) toast("Не отправлено: " + e, true); else queued = true; }
-    }
-  }
-  if (queued) {
-    const who = peers.find((p) => p.ip === peerIp);
-    toast(`${who ? dispName(who) : "Собеседник"} сейчас не на связи — ${what} уйдёт, когда он появится`);
-  }
-  if (!ok && !queued) {
-    // копию никому не отдали — не копить её
-    if (audio !== path) invoke("discard_staged_audio", { path: audio }).catch(() => {});
-    return null;
-  }
+  // никого нет в сети: сообщение сохранится, файл и его дошлёт Rust (flush_pending_for_peer)
+  const offline = group ? !targets.length : !peers.find((p) => p.ip === peerIp)?.online;
+  // Сообщение — сразу (у собеседника оно появится, файл догрузится следом),
+  // файл — всем получателям параллельно и без вопроса «принять?» (chat-media).
   const images = opts.images || [];
   const payload = { text: caption, image: images[0] || "", images, audio };
   if (opts.replyTo) payload.replyTo = opts.replyTo;
@@ -6219,6 +6387,17 @@ async function sendAudioToChat(path, opts = {}) {
   if (fromInput && $("#chat-input") && $("#chat-input").value.trim() === caption) $("#chat-input").value = "";
   if (m.peer === curKey() && pushMsg(m)) renderChat();
   stopTypingLocal();
+  if (offline) {
+    // Rust (flush_pending_for_peer) пришлёт файл, когда друг появится
+    const who = peers.find((p) => p.ip === peerIp);
+    toast(group ? `В группе сейчас никого нет в сети — ${what} уйдёт, когда кто-то появится`
+      : `${who ? dispName(who) : "Собеседник"} сейчас не на связи — ${what} уйдёт, когда он появится`);
+    return m;
+  }
+  void Promise.allSettled(targets.map((t) => invoke("send_chat_media", { peerIp: t, filePath: audio }))).then((res) => {
+    const failed = res.filter((r) => r.status === "rejected");
+    if (failed.length && group) toast(`${what}: не дошло до ${failed.length} из ${targets.length}`, true);
+  });
   return m;
 }
 function dropOnChat(pos) {
@@ -6269,8 +6448,8 @@ const pr = $("#presets");
 PRESETS.forEach((p) => { const b = document.createElement("button"); b.textContent = p.name; b.onclick = async () => { settings.theme = normalizeTheme(p.theme); try { await invoke("save_settings", { settings }); loadAll(); } catch (e) { toast("" + e, true); } }; pr.appendChild(b); });
 
 // ---------- аккордеон настроек: 9 секций, состояние запоминается ----------
-const ACC_SECTION_IDS = ["sec-profile", "sec-net", "sec-call", "sec-notif", "sec-chat", "sec-files", "sec-appearance", "sec-system", "sec-about",
-  "theme-window", "theme-panels", "theme-text", "theme-buttons", "theme-accent", "theme-messages", "theme-inputs", "theme-css"];
+const ACC_SECTION_IDS = ["sec-language", "sec-profile", "sec-net", "sec-call", "sec-audio", "sec-notif", "sec-chat", "sec-files", "sec-appearance", "sec-system", "sec-about",
+  "theme-window", "theme-panels", "theme-text", "theme-buttons", "theme-accent", "theme-messages", "theme-inputs", "theme-call", "theme-css"];
 function sectionsOpenMap() { return (settings.sections_open && typeof settings.sections_open === "object") ? settings.sections_open : {}; }
 let accProgrammatic = false;
 function renderAccordionState() {
@@ -6283,6 +6462,7 @@ function renderAccordionState() {
     if (!(id in open)) d.open = id === "theme-window"; // первая группа внутри закрытого раздела
   });
   setTimeout(() => { accProgrammatic = false; }, 0);
+  applySettingsSection(); // на весь экран — только выбранный раздел
 }
 let accSaveTimer = null;
 function bindAccordion() {
@@ -6665,7 +6845,10 @@ try {
   await listen("safedrop-transfers", () => refreshTransfers());
   await listen("safedrop-file-offer", (e) => { incomingFileOffers.push(e.payload); showNextIncomingFileOffer(); playNotifySound(); pingHidden(); });
   await listen("safedrop-file-offer-expired", (e) => expireIncomingFileOffer(e.payload?.id));
-  await listen("safedrop-received", (e) => { toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M20,11H7.83l5.59-5.59L12,4l-8,8,8,8,1.41-1.41L7.83,13H20Z'/></svg> Получен файл: ${e.payload.filename}`); playFileSound(); pingHidden(); refreshTransfers(); });
+  await listen("safedrop-received", (e) => {
+    if (e.payload?.kind === "chat-media") { refreshChatMedia(e.payload.filename); refreshTransfers(); return; }
+    toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M20,11H7.83l5.59-5.59L12,4l-8,8,8,8,1.41-1.41L7.83,13H20Z'/></svg> Получен файл: ${e.payload.filename}`); playFileSound(); pingHidden(); refreshTransfers();
+  });
   await listen("safedrop-cancelled", (e) => { toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M6,6H18V18H6Z'/></svg> Отменено: ${e.payload.filename} (хвост удалён)`); refreshTransfers(); });
   await listen("safedrop-call-offer", async (e) => {
     const { ip, sdp, from, group } = e.payload;
@@ -6688,7 +6871,7 @@ try {
       }
       pendingOffer = { ip, sdp, group };
       $("#cm-name").textContent = `${group.name || "Группа"} — звонит ${from} · ${ip}`;
-      $("#cm-avatar").outerHTML = `<span class="ava lg"><span><svg class="ic" viewBox="0 0 24 24" style="width:28px;height:28px"><circle cx="9" cy="8" r="3"/><path d="M14,11H4A2,2,0,0,0,2,13v5H6V15H4V13A1,1,0,0,1,5,12H13a1,1,0,0,1,1,1v2H12v3h4V13A2,2,0,0,0,14,11Z"/><circle cx="17" cy="9" r="2.5"/><path d="M20,11.5A1.5,1.5,0,0,0,18.5,10H15a3,3,0,0,1,2,2.82V18H15v3h4V14.82A3,3,0,0,1,20,13Z"/></svg></span></span>`.replace('class="ava lg', 'id="cm-avatar" class="ava lg');
+      $("#cm-avatar").outerHTML = `<span class="ava lg"><span><svg class="ic" viewBox="0 0 24 24" style="width:28px;height:28px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg></span></span>`.replace('class="ava lg', 'id="cm-avatar" class="ava lg');
       $("#call-modal").classList.remove("hidden");
       incomingRingtoneStart(); pingHidden();
       return;
