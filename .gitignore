@@ -6,3 +6,6 @@ node_modules/
 !src/vendor/**/*.mjs
 src-shell/target/
 *.log
+
+# временный видеофон для скриншотов README (чужие обои, не публиковать)
+src/_demo_bg.mp4
