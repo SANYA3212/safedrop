@@ -605,7 +605,7 @@ pub fn call_gone(ip: &str, missed: bool) {
     };
     let Some(p) = taken else { return };
     if missed && !p.answer {
-        missed_call("Пропущенный звонок", &p.title);
+        missed_call(crate::state::tr("Пропущенный звонок", "Missed call"), &p.title);
     } else {
         call_static("CallNotifier", "cancel", "(Landroid/content/Context;)V", &[]);
     }

@@ -103,7 +103,7 @@ class SdAndroidPlugin(private val first: Activity) : Plugin(first) {
   fun onScreenCaptureResult(invoke: Invoke, result: ActivityResult) {
     val data = result.data
     if (result.resultCode != Activity.RESULT_OK || data == null) {
-      invoke.reject("Показ экрана не разрешён")
+      invoke.reject(Lang.tr(activity, "Показ экрана не разрешён", "Screen sharing was not allowed"))
       return
     }
     try {
@@ -137,7 +137,7 @@ class SdAndroidPlugin(private val first: Activity) : Plugin(first) {
       activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
       invoke.resolve()
     } catch (e: ActivityNotFoundException) {
-      invoke.reject("Нет браузера, чтобы открыть ссылку")
+      invoke.reject(Lang.tr(activity, "Нет браузера, чтобы открыть ссылку", "No browser to open the link"))
     } catch (e: Exception) {
       invoke.reject(e.message ?: "error")
     }
@@ -156,7 +156,7 @@ class SdAndroidPlugin(private val first: Activity) : Plugin(first) {
       activity.startActivity(intent)
       invoke.resolve()
     } catch (e: ActivityNotFoundException) {
-      invoke.reject("На телефоне нет приложения, которое открывает такие файлы")
+      invoke.reject(Lang.tr(activity, "На телефоне нет приложения, которое открывает такие файлы", "No app on the phone opens this kind of file"))
     } catch (e: Exception) {
       invoke.reject(e.message ?: "error")
     }

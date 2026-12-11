@@ -124,7 +124,7 @@ class ScreenCaptureService : Service() {
   private fun startForegroundNotification() {
     val nm = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
-      nm.createNotificationChannel(NotificationChannel(CHANNEL, "Демонстрация экрана", NotificationManager.IMPORTANCE_LOW))
+      nm.createNotificationChannel(NotificationChannel(CHANNEL, Lang.tr(this, "Демонстрация экрана", "Screen sharing"), NotificationManager.IMPORTANCE_LOW))
     }
     val stop = android.app.PendingIntent.getService(
       this, 0, Intent(this, ScreenCaptureService::class.java).setAction(ACTION_STOP),
@@ -132,11 +132,11 @@ class ScreenCaptureService : Service() {
     )
     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
     val n = builder
-      .setContentTitle("SafeDrop показывает экран")
-      .setContentText("Нажми «Остановить», чтобы закончить демонстрацию")
+      .setContentTitle(Lang.tr(this, "SafeDrop показывает экран", "SafeDrop is sharing the screen"))
+      .setContentText(Lang.tr(this, "Нажми «Остановить», чтобы закончить демонстрацию", "Tap «Stop» to end screen sharing"))
       .setSmallIcon(R.drawable.ic_notification)
       .setOngoing(true)
-      .addAction(Notification.Action.Builder(null, "Остановить", stop).build())
+      .addAction(Notification.Action.Builder(null, Lang.tr(this, "Остановить", "Stop"), stop).build())
       .build()
     if (Build.VERSION.SDK_INT >= 29) {
       startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)

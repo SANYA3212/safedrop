@@ -1107,7 +1107,7 @@ pub(crate) async fn process_frame(
                 let who = state.peers.lock().await.get(&ip).map(|p| if p.nickname.trim().is_empty() { p.name.clone() } else { p.nickname.clone() }).unwrap_or_default();
                 let who = if who.trim().is_empty() { from.clone() } else { who };
                 let caller = match &group {
-                    Some(g) if !g.name.is_empty() => format!("{} — звонит {who}", g.name),
+                    Some(g) if !g.name.is_empty() => format!("{} — {} {who}", g.name, crate::state::tr("звонит", "calling:")),
                     _ => who,
                 };
                 crate::mobile::call_offer(&ip, offer, &caller, &title.replace("📞 ", ""));

@@ -1,6 +1,9 @@
 // Английский перевод интерфейса SafeDrop: русская фраза -> английская.
 // Собирается из списка русских строк интерфейса; шаблоны с {0}… — подстановки.
 export const EN = {
+"Телефон заблокирован": "Phone is locked",
+"Разблокировать": "Unlock",
+"Сервер:": "Server:",
 ") — см. «Звук» в «Звонки и звук».": ") — see «Sound» in «Calls and sound».",
 ") — там всё работает по-настоящему.": ") — everything works for real there.",
 "+ Добавить ссылку": "+ Add a link",
@@ -1844,5 +1847,25 @@ export const EN_PATTERNS = [
 [
 1
 ]
+],
+[
+"^Сервер ([\\s\\S]*?) показал другой ключ, чем раньше\\. Подтверждай, только если сервер переустанавливали\\.$",
+"Server {0} showed a different key than before. Confirm only if the server was reinstalled.",
+[0]
+],
+[
+"^Войти в аккаунт компьютера через сервер ([\\s\\S]*?)\\?\\n\\nПереписка, которая сейчас на телефоне, заменится перепиской с компьютера\\.$",
+"Sign in to the computer's account via server {0}?\n\nThe chats on this phone will be replaced with the ones from the computer.",
+[0]
+],
+[
+"^Готовлю «([\\s\\S]*?)»… (\\d+)%$",
+"Preparing «{0}»… {1}%",
+[0, 1]
+],
+[
+"^«([\\s\\S]*?)» готов к отправке$",
+"«{0}» is ready to send",
+[0]
 ]
 ];

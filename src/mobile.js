@@ -5,6 +5,8 @@
 // Файлы выбирает WebView (<input type=file>), а Rust получает их по частям
 // (m_stage_chunk) — дальше они уходят так же, как на компьютере.
 import { invoke, listen, overrideInvoke, isDemo } from "./tauri-shim.js";
+// системные окна (confirm) переводчик страницы не видит — переводим сами
+import { t } from "./i18n.js";
 
 const root = document.documentElement;
 const $ = (s) => document.querySelector(s);
@@ -206,7 +208,7 @@ async function createAccount(addr, pass, nick) {
     let st = await waitServer(20000);
     if (st?.pending_fp) {
       // этот телефон уже знал другой ключ этого сервера
-      const ok = confirm(`Сервер ${addr} показал другой ключ, чем раньше. Подтверждай, только если сервер переустанавливали.`);
+      const ok = confirm(t(`Сервер ${addr} показал другой ключ, чем раньше. Подтверждай, только если сервер переустанавливали.`));
       if (ok) { await invoke("server_trust_key", { fp: st.pending_fp }); st = await waitServer(15000); }
     }
     if (st?.state !== "online" || !st.my_id) {
@@ -416,7 +418,7 @@ async function scanQR(onPair) {
   }, 250);
 }
 async function joinFromQR({ addr, pass, code }) {
-  if (!confirm(`Войти в аккаунт компьютера через сервер ${addr}?\n\nПереписка, которая сейчас на телефоне, заменится перепиской с компьютера.`)) return;
+  if (!confirm(t(`Войти в аккаунт компьютера через сервер ${addr}?\n\nПереписка, которая сейчас на телефоне, заменится перепиской с компьютера.`))) return;
   note("Вхожу… подтверждаю код с компьютером", 60000);
   try {
     await invoke("pair_join", { addr, pass, code });
@@ -703,13 +705,13 @@ async function logout() {
   const st = await serverStatus();
   if (st?.linked) {
     // телефон вошёл в аккаунт компьютера: выход стирает с телефона ключ и переписку
-    if (!confirm("Выйти из аккаунта на этом телефоне? Переписка с телефона удалится — на компьютере она останется. Войти снова можно по новому коду с компьютера.")) return;
+    if (!confirm(t("Выйти из аккаунта на этом телефоне? Переписка с телефона удалится — на компьютере она останется. Войти снова можно по новому коду с компьютера."))) return;
     await invoke("m_keep_alive", { on: false }).catch(() => {});
     try { await invoke("factory_reset"); } catch (e) { note(String(e)); return; }
     location.reload();
     return;
   }
-  if (!confirm("Выйти с сервера? Переписка останется на телефоне, при следующем входе на этот же сервер твой код не изменится.")) return;
+  if (!confirm(t("Выйти с сервера? Переписка останется на телефоне, при следующем входе на этот же сервер твой код не изменится."))) return;
   await invoke("m_keep_alive", { on: false }).catch(() => {});
   try { await invoke("server_configure", { mode: "p2p", addr: st?.addr || "", pass: st?.pass || "" }); } catch (e) { note(String(e)); return; }
   location.reload();

@@ -79,8 +79,8 @@ class KeepAliveService : Service() {
     }
     val nm = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
-      val ch = NotificationChannel(CHANNEL, "Работа в фоне", NotificationManager.IMPORTANCE_MIN)
-      ch.description = "SafeDrop на связи, даже когда окно закрыто"
+      val ch = NotificationChannel(CHANNEL, Lang.tr(this, "Работа в фоне", "Background"), NotificationManager.IMPORTANCE_MIN)
+      ch.description = Lang.tr(this, "SafeDrop на связи, даже когда окно закрыто", "SafeDrop stays connected even when the window is closed")
       ch.setShowBadge(false)
       nm.createNotificationChannel(ch)
     }
@@ -95,12 +95,12 @@ class KeepAliveService : Service() {
     )
     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
     val n = builder
-      .setContentTitle("SafeDrop на связи")
-      .setContentText("Звонки приходят, даже когда приложение закрыто")
+      .setContentTitle(Lang.tr(this, "SafeDrop на связи", "SafeDrop is connected"))
+      .setContentText(Lang.tr(this, "Звонки приходят, даже когда приложение закрыто", "Calls come through even when the app is closed"))
       .setSmallIcon(R.drawable.ic_notification)
       .setOngoing(true)
       .setContentIntent(open)
-      .addAction(Notification.Action.Builder(null, "Выключить", quit).build())
+      .addAction(Notification.Action.Builder(null, Lang.tr(this, "Выключить", "Turn off"), quit).build())
       .build()
     try {
       if (Build.VERSION.SDK_INT >= 34) {
@@ -377,7 +377,7 @@ class RingWatcher(private val ctx: Context) {
         pendingRing?.let { ringHandler.removeCallbacks(it) }
         val task = Runnable {
           if (ringingFrom != from || mainOnScreen(ctx) || callShown(ctx)) return@Runnable
-          CallNotifier.show(ctx, ip, newToken(ctx, ip), who, "Входящий звонок")
+          CallNotifier.show(ctx, ip, newToken(ctx, ip), who, Lang.tr(ctx, "Входящий звонок", "Incoming call"))
         }
         pendingRing = task
         ringHandler.postDelayed(task, 2_500)
@@ -387,7 +387,7 @@ class RingWatcher(private val ctx: Context) {
         pendingRing = null
         ringingFrom = ""
         forgetToken(ctx)
-        CallNotifier.missed(ctx, "Пропущенный звонок", ringingName)
+        CallNotifier.missed(ctx, Lang.tr(ctx, "Пропущенный звонок", "Missed call"), ringingName)
       }
       // звонящий: на звонок ответили (на другом моём устройстве) или он
       // закончился — перестать звонить, без «пропущенного»

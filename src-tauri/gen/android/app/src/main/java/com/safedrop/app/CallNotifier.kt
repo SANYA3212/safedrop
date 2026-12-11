@@ -50,15 +50,15 @@ object CallNotifier {
     val nm = ctx.getSystemService(NotificationManager::class.java)
     if (nm.getNotificationChannel(OLD_CHANNEL) != null) nm.deleteNotificationChannel(OLD_CHANNEL)
     if (nm.getNotificationChannel(CHANNEL) == null) {
-      val ch = NotificationChannel(CHANNEL, "Входящие звонки", NotificationManager.IMPORTANCE_HIGH)
-      ch.description = "Звонок на весь экран, когда SafeDrop закрыт или экран заблокирован"
+      val ch = NotificationChannel(CHANNEL, Lang.tr(ctx, "Входящие звонки", "Incoming calls"), NotificationManager.IMPORTANCE_HIGH)
+      ch.description = Lang.tr(ctx, "Звонок на весь экран, когда SafeDrop закрыт или экран заблокирован", "Full-screen call when SafeDrop is closed or the screen is locked")
       ch.setSound(null, null)
       ch.enableVibration(false)
       ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
       nm.createNotificationChannel(ch)
     }
     if (nm.getNotificationChannel(MISSED_CHANNEL) == null) {
-      nm.createNotificationChannel(NotificationChannel(MISSED_CHANNEL, "Пропущенные звонки", NotificationManager.IMPORTANCE_DEFAULT))
+      nm.createNotificationChannel(NotificationChannel(MISSED_CHANNEL, Lang.tr(ctx, "Пропущенные звонки", "Missed calls"), NotificationManager.IMPORTANCE_DEFAULT))
     }
   }
 
@@ -92,8 +92,8 @@ object CallNotifier {
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setContentIntent(openPi)
       .setFullScreenIntent(openPi, true)
-      .addAction(Notification.Action.Builder(null, "Отклонить", declinePi).build())
-      .addAction(Notification.Action.Builder(null, "Ответить", answerPi).build())
+      .addAction(Notification.Action.Builder(null, Lang.tr(ctx, "Отклонить", "Decline"), declinePi).build())
+      .addAction(Notification.Action.Builder(null, Lang.tr(ctx, "Ответить", "Answer"), answerPi).build())
     if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(60_000)
     if (Build.VERSION.SDK_INT < 26) {
       @Suppress("DEPRECATION")
