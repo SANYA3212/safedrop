@@ -7,6 +7,12 @@
 Files, chat and calls straight from one Windows PC to another.<br>
 No account, no cloud.
 
+[![Latest release](https://img.shields.io/github/v/release/SANYA3212/safedrop?label=release&color=5b8cff)](https://github.com/SANYA3212/safedrop/releases/latest)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db)
+![Rust](https://img.shields.io/badge/Rust-stable-dea584)
+[![License: MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-9b59ff)](LICENSE)
+
 [Download](https://github.com/SANYA3212/safedrop/releases/latest) · [Changelog](CHANGELOG.md) · [Русский](#safedrop-по-русски)
 
 <img src="docs/screenshots/main.png" alt="SafeDrop main window" width="860" />
