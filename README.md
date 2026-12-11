@@ -4,200 +4,162 @@
 
 # SafeDrop
 
-**Файлы, чат, звонки и совместный просмотр — напрямую между компьютерами, без облаков. А если друзья не в одной сети — через свой сервер.**
+Files, chat and calls straight from one Windows PC to another.<br>
+No account, no cloud.
 
-[![Последний релиз](https://img.shields.io/github/v/release/SANYA3212/safedrop?label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=5b8cff)](https://github.com/SANYA3212/safedrop/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/SANYA3212/safedrop?label=release&color=5b8cff)](https://github.com/SANYA3212/safedrop/releases/latest)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db)
 ![Rust](https://img.shields.io/badge/Rust-stable-dea584)
-[![Лицензия: MIT + Commons Clause](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT%20%2B%20Commons%20Clause-9b59ff)](LICENSE)
+[![License: MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-9b59ff)](LICENSE)
 
-[Скачать](https://github.com/SANYA3212/safedrop/releases/latest) · [Возможности](#возможности) · [Установка](#установка) · [Настройки](#настройки) · [Сборка](#сборка-из-исходников) · [Изменения](CHANGELOG.md)
+[Download](https://github.com/SANYA3212/safedrop/releases/latest) · [Changelog](CHANGELOG.md) · [Русский](#safedrop-по-русски)
 
-<img src="docs/screenshots/main.png" alt="Главное окно SafeDrop" width="860" />
+<img src="docs/screenshots/main.png" alt="SafeDrop main window" width="860" />
 
 </div>
 
+## What it is
+
+SafeDrop connects your computer to your friends' computers directly. You can send files of any size, chat, send voice messages, call, share your screen and watch YouTube together. Nothing goes through someone else's servers and nobody needs to sign up.
+
+It works when the computers can reach each other: on the same home network or over [Radmin VPN](https://www.radmin-vpn.com/). If your friends are on different networks, one of you can run a small SafeDrop server and everyone connects through it.
+
+The interface is in English or Russian. You can switch it in Settings, it's the first item there.
+
+## Installing
+
+1. Download `SafeDrop_<version>_x64-setup.exe` from [Releases](https://github.com/SANYA3212/safedrop/releases/latest) and run it.
+2. SafeDrop needs WebView2. Windows 10 and 11 almost always have it. If the window stays blank, install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+3. On first start Windows may ask whether SafeDrop can use the network. Allow it.
+
+You only install once. When a new version comes out, a green button shows up in the bottom left corner. Click it and SafeDrop downloads the update, checks its signature and restarts. Your contacts, chats and settings are kept.
+
+## Connecting with friends
+
+**Same network or Radmin VPN.** Start SafeDrop on both computers. After a few seconds your friend appears in Contacts by themselves. If they don't, press **+** next to Contacts and enter their IP address (Radmin addresses start with 26).
+
+For direct connections Windows has to let SafeDrop through the firewall. The easiest way is the button in **Settings → Network → Diagnostics**. If you prefer to do it by hand, open TCP 47831 (files) and TCP 47832 (chat and calls).
+
+**Through your own server.** If your friends aren't on your network, someone sets up SafeDrop Server on a Linux machine with a public IP. The steps are in [docs/server.md](docs/server.md). Then everyone enters the server address and password in **Settings → Server**. While the server is connected, everything goes through it. If it goes down, SafeDrop switches back to direct connections on its own. The server passes encrypted data along and can't read it.
+
+## How to use it
+
+- Click a contact to open the chat. To send a file, click the paperclip or just drag the file onto the window. Received files go to `Downloads\LoadDrop`.
+- Hold the microphone button next to the message box to record a voice message.
+- Press **Call** in the chat header to call. During a call you can turn on the camera, share your screen with sound, open the chat next to the call, watch a YouTube video together or browse a site together.
+- To make a group, press the button next to Groups. Anyone in the group can start a call, and the others can join it later with **Join call**.
+- In Explorer you can right-click a file and choose **Send to SafeDrop**.
+- Settings open from the gear in the top bar.
+
+## What it can do
+
+**Files.** Any size, whole folders, resume after a dropped connection, a checksum on every file. Files from trusted contacts can be accepted automatically up to a size you choose.
+
+**Chat.** Direct and group chats, pictures, videos, voice messages, replies, edits, reactions, forwarding, pinned messages, search, read receipts. If someone is offline, the message waits and reaches them when they're back.
+
+**Calls.** One on one and in groups, camera, screen sharing with sound, picture in picture. Noise suppression (RNNoise), separate volume for each person, push to talk.
+
+**Watching together.** A YouTube player inside the call that stays in sync for everyone. Anyone can pause, seek or change the video. There's also a shared browser for any other site.
+
+**Looks.** Background color, gradient, picture or video, panel transparency, accent color, corner radius, font and your own CSS. Themes can be exported and imported.
+
+<table>
+<tr><td><img src="docs/screenshots/call.png" alt="Call" /></td><td><img src="docs/screenshots/call-chat.png" alt="Call with the chat next to it" /></td></tr>
+<tr><td><img src="docs/screenshots/settings.png" alt="Settings" /></td><td><img src="docs/screenshots/appearance.png" alt="Appearance" /></td></tr>
+</table>
+
+## Privacy and security
+
+Messages and files are encrypted with TLS 1.3, calls with WebRTC (DTLS-SRTP). Each computer has its own key. SafeDrop remembers your friend's key the first time you connect and refuses to connect if it changes later, so nobody can pretend to be them. You can compare a short safety code with your friend in their contact card.
+
+Updates are signed. SafeDrop won't install an update without a valid signature, no matter where the file came from.
+
+Everything is stored on your own computer in `%APPDATA%\safedrop`. The **Full app reset** button in **Settings → System** deletes it.
+
+## Building from source
+
+You need [Rust](https://rustup.rs/), the Tauri CLI (`cargo install tauri-cli`) and WebView2. `start.bat` runs the app in development mode, `build-release.bat` builds the installer into `update\`.
+
+To look at the interface without building anything, run `python -m http.server 8799` in the repository folder and open `http://127.0.0.1:8799/src/index.html`. The network doesn't work there, it's only the interface.
+
+The core is written in Rust (`src-tauri/`), the interface is plain HTML, CSS and JavaScript (`src/`), the server is in `server/`.
+
+## License
+
+[MIT with the Commons Clause](LICENSE). You can use, change and share the code, including in your own projects, but you can't sell SafeDrop or something whose value is mainly SafeDrop. RNNoise is under BSD, the icons (System UI Line Icons by CoreyGinnivan) are public domain.
+
+<br>
+
 ---
+
+<div align="center">
+
+# SafeDrop по-русски
+
+</div>
 
 ## Что это
 
-SafeDrop — настольное приложение для Windows, которое соединяет несколько компьютеров **напрямую** (peer-to-peer) внутри одной сети: домашней, офисной или виртуальной вроде [Radmin VPN](https://www.radmin-vpn.com/ru/). Файлы любого размера, сообщения, голосовые звонки и демонстрация экрана идут от компьютера к компьютеру — без регистрации, аккаунтов и промежуточных серверов.
+SafeDrop соединяет твой компьютер с компьютерами друзей напрямую. Можно отправлять файлы любого размера, переписываться, записывать голосовые, звонить, показывать экран и вместе смотреть YouTube. Ничего не идёт через чужие серверы, регистрироваться не нужно.
 
-Друзьям не в одной сети поможет режим **«через сервер»**: свой SafeDrop Server на Linux с белым IP пересылает зашифрованные данные, прочитать их он не может ([docs/server.md](docs/server.md)).
+Работает, когда компьютеры видят друг друга: в одной домашней сети или через [Radmin VPN](https://www.radmin-vpn.com/ru/). Если друзья в разных сетях, кто-то из вас может поднять небольшой сервер SafeDrop, и все подключатся через него.
 
-Актуальная версия — **0.3.40** (Windows 10/11). Главное в ней: SafeDrop больше не вызывает фризы в играх, а с 0.3.39 обновления приходят сами. Подробности — в [CHANGELOG.md](CHANGELOG.md).
-
-## Возможности
-
-**📁 Файлы**
-- Отправка файлов и папок любого размера (папки упаковываются в zip автоматически), прогресс и скорость
-- Приём в папку `LoadDrop`, защита от перезаписи (`файл (1).ext`), проверка SHA-256
-- Автоприём от доверенных контактов с лимитом по размеру, остальные — по подтверждению
-- Пункт **«Отправить в SafeDrop»** в контекстном меню Проводника
-
-**💬 Чат**
-- Личные и групповые чаты, картинки и голосовые/аудио в сообщениях
-- Ответы, правка, реакции, пересылка, закреплённые, удаление, «печатает…», галочки доставки и прочтения
-- Сообщения и голосовые другу не в сети не теряются: уходят сами, когда он появится
-- Поиск по чату и по всем перепискам, синхронизация истории между компьютерами; длинные чаты открываются быстро (последние 300 сообщений, остальные — «Показать раньше»)
-
-**📞 Звонки**
-- Звонки 1:1 и групповые, камера, демонстрация экрана **со звуком**, просмотр в мини-окне (PiP)
-- Шумодав **RNNoise** (нейросеть, работает локально) или встроенный WebRTC, громкость каждого участника
-- Интерфейс звонка в стиле Discord, оформление настраивается
-
-**🎬 Смотреть вместе**
-- Синхронный плеер YouTube прямо в звонке: пауза, перемотка и смена видео у всех сразу, управляет любой участник
-- Большое окно, мини-окно (перетаскивается и меняет размер), полный экран, **фоновый режим** — музыка играет, пока вы смотрите демонстрацию друга
-- Корректная работа с вертикальными видео (Shorts) и рекламой
-
-**🌐 Браузер вместе**
-- Встроенный браузер для любых сайтов со стартовой страницей и поиском
-- **«Листать вместе»**: друг видит страницы, которые вы открываете, и может листать сам; пауза и перемотка видео на сайтах синхронизируются
-- Сайты в браузере изолированы: у них нет доступа к командам приложения
-
-**🔒 Безопасность**
-- Файлы и сообщения шифруются (TLS 1.3), звонки и демонстрация — WebRTC (DTLS-SRTP)
-- У каждого компьютера свой ключ: SafeDrop запоминает ключ контакта и не соединяется, если ключ подменили. Код безопасности в карточке контакта можно сверить с другом голосом
-- Обновления подписаны: установщик без верной подписи SafeDrop не ставится — ни с GitHub, ни от друга
-- Докачка: при обрыве связи передача продолжается с того же места
-
-**⚙️ Прочее**
-- Автопоиск контактов в сети Radmin (`26.x.x.x`) и в локальных подсетях, пинг и статус «в сети»; один компьютер с несколькими адресами — один контакт
-- Не мешает играм: сеть целиком обходится редко и не во время игры во весь экран, а свёрнутое окно не тратит ресурсы на отрисовку
-- Темы: градиент, цвет, картинка или **видео** на фоне (на паузе, пока окно свёрнуто или идёт игра), стекло, акцент, скругления, шрифт, свой CSS
-- Трей, автозапуск, уведомления Windows, пункт в основном контекстном меню Windows 11
-- **Обновления сами**: раз в минуту SafeDrop смотрит, вышла ли новая версия на GitHub, и показывает зелёную кнопку рядом с микрофоном; можно и раздать обновление контактам напрямую
-
-## Скриншоты
-
-| Звонок | Смотреть вместе |
-|---|---|
-| <img src="docs/screenshots/call.png" alt="Экран звонка" /> | <img src="docs/screenshots/watch.png" alt="Совместный просмотр YouTube" /> |
-
-| Настройки |
-|---|
-| <img src="docs/screenshots/settings.png" alt="Настройки: профиль и сеть" width="860" /> |
-
-> Скриншоты сделаны в демо-режиме с примерными контактами и [оформлением автора](#оформление-автора).
+Интерфейс на английском или русском. Язык меняется в настройках, это первый пункт.
 
 ## Установка
 
-1. Скачайте `SafeDrop_<версия>_x64-setup.exe` со страницы [**Releases**](https://github.com/SANYA3212/safedrop/releases/latest) и запустите.
-2. Нужен **WebView2 Runtime** — в Windows 10/11 он обычно уже есть ([скачать](https://developer.microsoft.com/microsoft-edge/webview2/)).
-3. Компьютеры должны «видеть» друг друга: одна локальная сеть или общая сеть [Radmin VPN](https://www.radmin-vpn.com/ru/).
-4. Разрешите SafeDrop в брандмауэре (кнопка есть в **Настройки → Сеть → Диагностика**) или откройте порты вручную:
+1. Скачай `SafeDrop_<версия>_x64-setup.exe` со страницы [Releases](https://github.com/SANYA3212/safedrop/releases/latest) и запусти.
+2. SafeDrop нужен WebView2. В Windows 10 и 11 он почти всегда уже есть. Если окно осталось пустым, поставь его с сайта [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+3. При первом запуске Windows может спросить, можно ли SafeDrop пользоваться сетью. Разреши.
 
-| Порт | Протокол | Назначение |
-|---|---|---|
-| 47831 | TCP | передача файлов |
-| 47832 | TCP | чат, звонки, профили, синхронизация |
-| 47833 | UDP | QUIC-транспорт (бета, по желанию) |
+Ставить нужно один раз. Когда выйдет новая версия, внизу слева появится зелёная кнопка. Нажми её, и SafeDrop сам скачает обновление, проверит подпись и перезапустится. Контакты, переписка и настройки сохранятся.
 
-Ставьте **последний релиз**. С версии 0.3.39 следующие обновления SafeDrop найдёт и предложит сам (галочка «Искать обновления» в разделе «Обновления»). Старая версия обновляется поверх: настройки, контакты и переписка сохраняются.
+## Как подключиться к друзьям
 
-Для режима «через сервер» порты на компьютерах открывать не нужно — только на сервере ([docs/server.md](docs/server.md)).
+**Одна сеть или Radmin VPN.** Запусти SafeDrop на обоих компьютерах. Через несколько секунд друг сам появится в контактах. Если не появился, нажми **+** рядом с «Контакты» и введи его IP (у Radmin адреса начинаются с 26).
 
-## Быстрый старт
+Для прямой связи Windows должна пропускать SafeDrop через брандмауэр. Проще всего нажать кнопку в **Настройки → Сеть → Диагностика**. Вручную нужно открыть TCP 47831 (файлы) и TCP 47832 (чат и звонки).
 
-1. Запустите SafeDrop на обоих компьютерах. Через несколько секунд контакты из той же сети появятся сами; иначе нажмите **«+»** и введите IP друга.
-2. Выберите контакт — откроется чат. Перетащите файл в окно или нажмите **«Файл»**.
-3. **«Звонок»** — голосовой звонок. В звонке доступны камера, демонстрация экрана, **«Смотреть вместе»** и **браузер**.
-4. Чтобы смотреть видео вместе: в звонке нажмите **«Смотреть вместе»** → вставьте ссылку YouTube или откройте **YouTube** в браузере приложения и нажмите **«Смотреть вместе»** на странице видео.
+**Через свой сервер.** Если друзья не в твоей сети, кто-то ставит SafeDrop Server на Linux с белым IP. Как это сделать, написано в [docs/server.md](docs/server.md). Потом все вписывают адрес и пароль сервера в **Настройки → Сервер**. Пока сервер на связи, всё идёт через него. Если он отвалится, SafeDrop сам вернётся к прямой связи. Сервер пересылает зашифрованные данные и прочитать их не может.
 
-## Настройки
+## Как пользоваться
 
-Настройки открываются шестерёнкой в верхней панели, по ним есть поиск.
+- Нажми на контакт, откроется чат. Чтобы отправить файл, нажми скрепку или просто перетащи файл в окно. Полученные файлы лежат в `Загрузки\LoadDrop`.
+- Голосовое: зажми кнопку микрофона рядом с полем ввода.
+- Позвонить: кнопка **Позвонить** в шапке чата. В звонке можно включить камеру, показать экран со звуком, открыть чат рядом со звонком, смотреть YouTube вместе или листать сайт вместе.
+- Группа создаётся кнопкой рядом с «Группы». Звонок в группе может начать любой, остальные заходят позже кнопкой **Войти в звонок**.
+- В Проводнике можно нажать на файл правой кнопкой и выбрать **Отправить в SafeDrop**.
+- Настройки открываются шестерёнкой в верхней панели.
 
-| Раздел | Что настраивается |
-|---|---|
-| **Профиль** | Ник и аватар, которые видят ваши контакты |
-| **Сеть** | Ваши адреса, скан сети по подсетям, имя устройства, порт файлов, QUIC-транспорт (бета), диагностика и правило брандмауэра |
-| **Сервер** | Режим «напрямую» или «через сервер»: адрес и пароль своего SafeDrop Server, ключ сервера, ваш ID |
-| **Звонки и звук** | Микрофон, динамики, камера, громкость; шумодав (RNNoise / WebRTC / выкл., сила, порог, эхо, автогромкость); вид экрана звонка (плитки, аватары, цвета, фон, логотип); звуки гудка, вызова, входа и выхода участников |
-| **Звуки и уведомления** | Звуки сообщений и файлов, уведомления Windows |
-| **Чат** | Показывать ли, что вы печатаете |
-| **Файлы и LoadDrop** | Папка приёма (по умолчанию `Загрузки\LoadDrop`), автоприём от доверенных и лимит в МБ |
-| **Внешний вид и темы** | По группам: фон окна (цвет, градиент, картинка или видео), панели, текст, кнопки, акцент, сообщения, поля ввода, свой CSS; пресеты, экспорт и импорт темы |
-| **Система** | Автозапуск, сворачивание в трей, пункт в меню Проводника и в основном меню Windows 11 |
-| **Обновления** | Текущая версия, «Искать обновления» на GitHub, раздача установщика контактам |
+## Что умеет
 
-Все данные хранятся локально в `%APPDATA%\safedrop` (`settings.json`, `peers.json`, `chats.json`, `groups.json`, `group-sync.json`, `history.json`, `call-history.json`, `pins.json` — запомненные ключи контактов, `server.json` — настройки режима «через сервер»). «Сбросить всё» в настройках удаляет их.
+**Файлы.** Любого размера, папки целиком, докачка после обрыва, проверка контрольной суммы. От доверенных контактов файлы можно принимать автоматически, до размера, который ты укажешь.
 
-## Оформление автора
+**Чат.** Личные и групповые чаты, картинки, видео, голосовые, ответы, правка, реакции, пересылка, закреплённые сообщения, поиск, отметки о прочтении. Если человек не в сети, сообщение дождётся его и придёт, когда он появится.
 
-Так SafeDrop настроен у автора — именно это оформление на скриншотах. Тему можно поставить в один клик: **Настройки → Внешний вид и темы → Импорт** → [`themes/sanya.safedrop-theme.json`](themes/sanya.safedrop-theme.json) (картинку фона выберите свою).
+**Звонки.** Вдвоём и группой, камера, показ экрана со звуком, мини-окно. Шумодав RNNoise, громкость для каждого отдельно, push-to-talk.
 
-| Параметр | Значение |
-|---|---|
-| Фон | картинка (пиксель-арт, фиолетовый закат), стекло 0 px, плотность 50 % |
-| Акцент | `#82abbf` |
-| Градиент активных кнопок | `#62468b` → `#693870`, 206° |
-| Кнопки и текст | кнопки `#000000`, текст `#ffffff`, приглушённый `#c6c3c3`, ссылки `#37ff00` |
-| Скругление, шрифт | 18 px, Segoe UI |
-| Экран звонка | градиент `#21152e` → `#14004d`, плитка 160 px, аватар 120 px, кольцо речи `#23a43d` 2 px, имена видны, логотип скрыт |
-| Шумодав | RNNoise, сила 100 %, эхоподавление и автогромкость включены |
-| Звуки | свои мелодии для входящего звонка, выхода участника, сообщений и файлов; гудок «классический», вход участника «срочный» |
-| Система | автозапуск, сворачивание в трей, пункт в меню Проводника |
+**Смотреть вместе.** Плеер YouTube прямо в звонке, у всех синхронно. Ставить на паузу, перематывать и менять видео может любой. Для остальных сайтов есть общий браузер.
 
-## Как это работает
+**Оформление.** Фон цветом, градиентом, картинкой или видео, прозрачность панелей, цвет акцента, скругления, шрифт и свой CSS. Темы можно сохранять и загружать.
 
-```
- ПК 1                                          ПК 2
-┌──────────────────────┐   TCP 47831 файлы   ┌──────────────────────┐
-│ WebView2 (HTML/JS)   │ ◄─────────────────► │ WebView2 (HTML/JS)   │
-│  интерфейс, WebRTC   │   TCP 47832 сигналы │  интерфейс, WebRTC   │
-│ Rust (Tauri 2)       │ ◄─────────────────► │ Rust (Tauri 2)       │
-│  сеть, файлы, данные │   WebRTC звук/видео │  сеть, файлы, данные │
-└──────────────────────┘ ◄═════════════════► └──────────────────────┘
-```
+## Безопасность
 
-- **Rust** (`src-tauri/`) — сервер сигналов, передача файлов, поиск контактов, хранение данных, окно браузера.
-- **Интерфейс** (`src/`) — обычные HTML, CSS и JavaScript без фреймворков; звонки и демонстрация экрана — WebRTC.
-- **Сообщения** — JSON-кадры по TCP; старые версии просто пропускают незнакомые типы, поэтому разные версии совместимы.
-- **Шифрование** — взаимный TLS 1.3 поверх тех же портов: у каждого компьютера свой ключ устройства. Ключ контакта запоминается при первом соединении; с запомненным контактом SafeDrop соединяется только по TLS с тем же ключом, а новый ключ нужно подтвердить вручную (сверив код безопасности).
-- **Обновления** — установщики подписаны ключом автора (minisign); SafeDrop проверяет подпись и версию перед установкой, откуда бы ни пришёл файл.
-- Обычно серверов нет: всё идёт напрямую между компьютерами в сети.
-- **Режим «через сервер»** (раздел настроек «Сервер») — для друзей не в одной сети: всё идёт через свой SafeDrop Server на Linux с белым IP (папка `server/`), звонки — через его TURN. Сервер только пересылает зашифрованные данные: прочитать их или подменить собеседника он не может. Установка — [docs/server.md](docs/server.md).
+Сообщения и файлы шифруются TLS 1.3, звонки шифрует WebRTC (DTLS-SRTP). У каждого компьютера свой ключ. SafeDrop запоминает ключ друга при первом подключении и не соединится, если ключ потом сменится, поэтому выдать себя за друга не получится. Короткий код безопасности можно сверить с другом в его карточке.
+
+Обновления подписаны. Без верной подписи SafeDrop обновление не поставит, откуда бы ни пришёл файл.
+
+Всё хранится у тебя на компьютере в `%APPDATA%\safedrop`. Кнопка **Полный сброс программы** в **Настройки → Система** всё это удаляет.
 
 ## Сборка из исходников
 
-Нужны [Rust](https://rustup.rs/) (stable), [Tauri CLI](https://tauri.app/) (`cargo install tauri-cli`) и WebView2.
+Нужны [Rust](https://rustup.rs/), Tauri CLI (`cargo install tauri-cli`) и WebView2. `start.bat` запускает приложение в режиме разработки, `build-release.bat` собирает установщик в `update\`.
 
-```bat
-:: запуск в режиме разработки
-start.bat
+Посмотреть интерфейс без сборки: запусти в папке репозитория `python -m http.server 8799` и открой `http://127.0.0.1:8799/src/index.html`. Сеть там не работает, только интерфейс.
 
-:: релизная сборка: exe, расширение Проводника и установщик в update\
-build-release.bat
-```
-
-Версия задаётся в `src-tauri/Cargo.toml` и `src-tauri/tauri.conf.json` (там же имя ресурса `safedrop-shell-<версия>.dll`) — они должны совпадать.
-
-**Демо без сборки:** запустите в корне `python -m http.server 8799` и откройте `http://127.0.0.1:8799/src/index.html` (добавьте `?demo-call`, чтобы сразу открыть экран звонка). Сеть в демо-режиме не работает — только интерфейс.
-
-## Структура проекта
-
-```
-src/                 интерфейс: index.html, app.js, styles.css, браузерная панель
-src/vendor/rnnoise/  шумодав RNNoise (WASM)
-src-tauri/src/       Rust: main.rs, signal.rs (кадры), transfer.rs, quic.rs,
-                     discovery.rs (поиск), ident.rs (один компьютер — один контакт),
-                     tls.rs (ключи и шифрование), updsig.rs и ghupdate.rs (обновления),
-                     state.rs, ytbrowse.rs (окно браузера), relay.rs (режим «через сервер»)
-server/              SafeDrop Server для Linux: каналы, TURN, установка (docs/server.md)
-src-shell/           расширение Проводника «Отправить в SafeDrop»
-themes/              готовые темы оформления
-docs/screenshots/    скриншоты для README
-```
-
-## Изменения
-
-История версий — в [CHANGELOG.md](CHANGELOG.md), установщики — на странице [Releases](https://github.com/SANYA3212/safedrop/releases).
+Ядро написано на Rust (`src-tauri/`), интерфейс на обычных HTML, CSS и JavaScript (`src/`), сервер лежит в `server/`.
 
 ## Лицензия
 
-[MIT + Commons Clause](LICENSE): код можно свободно использовать, изучать, менять и распространять, в том числе в своих проектах, — **но продавать SafeDrop или продукты и услуги, ценность которых в основном и состоит в SafeDrop, запрещено.** При распространении сохраняйте текст лицензии.
-
-Сторонние компоненты сохраняют свои лицензии: RNNoise — BSD (`src/vendor/rnnoise/`).
+[MIT с Commons Clause](LICENSE). Код можно использовать, менять и распространять, в том числе в своих проектах, но продавать SafeDrop или то, что в основном и есть SafeDrop, нельзя. RNNoise под лицензией BSD, иконки (System UI Line Icons от CoreyGinnivan) в общественном достоянии.
