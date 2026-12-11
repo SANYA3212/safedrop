@@ -1,5 +1,10 @@
 import { invoke, listen, listenHere, isDemo, isElectron, tauriFile, bridgeInfo } from "./tauri-shim.js";
 import { uiIcon } from "./ui-icons.js";
+import { applyLanguage, t } from "./i18n.js";
+// Язык — до первой отрисовки: из прошлого запуска (настройки придут позже)
+let uiLang = "en";
+try { uiLang = localStorage.getItem("sd-lang") === "ru" ? "ru" : "en"; } catch {}
+applyLanguage(uiLang);
 
 if (isElectron) document.documentElement.classList.add("electron");
 
@@ -65,7 +70,7 @@ function setUiAvatar(el, html) {
 // Ошибки ядра (сеть, файлы) — человеческим языком: что случилось и что сделать.
 // Сырой текст остаётся в подсказке при наведении и в консоли.
 const HUMAN_ERRORS = [
-  [/тайм-аут подключения|timed out|os error 10060|deadline has elapsed/i, "Друг не отвечает: он не в сети или его сейчас не видно по сети. Проверь, что у него запущен SafeDrop (и Radmin VPN, если вы через него)."],
+  [/тайм-аут подключения|timed out|os error 10060|deadline has elapsed/i, "Друг не отвечает. Проверь, что у него запущен SafeDrop (и Radmin VPN, если вы через него)."],
   [/os error 10061|connection refused|actively refused|отверг/i, "Друг не принимает соединение: у него закрыт SafeDrop или порт закрыт брандмауэром."],
   [/os error 1006[45]|os error 10051|network is unreachable|host is unreachable|no route/i, "Нет пути до друга по сети. Проверь Radmin VPN или локальную сеть."],
   [/os error 1005[34]|connection reset|broken pipe|connection aborted|unexpected eof/i, "Связь оборвалась. Попробуй ещё раз."],
@@ -571,6 +576,12 @@ async function loadAll() {
   if (leaveName) leaveName.textContent = settings.call_leave_sound
     ? fileName(settings.call_leave_sound)
     : (document.querySelector(`[data-call-leave="${CSS.escape(leaveMelody)}"]`)?.textContent || "Стандартный");
+  const savedLang = settings.language === "ru" ? "ru" : "en";
+  if ($("#set-language")) $("#set-language").value = savedLang;
+  if (savedLang !== uiLang) {
+    try { localStorage.setItem("sd-lang", savedLang); } catch {}
+    if (!isDemo) { location.reload(); return; }
+  }
   $("#msg-name").textContent = settings.message_sound ? fileName(settings.message_sound) : "Стандартный «динь-дон»";
   $("#snd-file-name").textContent = settings.file_sound ? fileName(settings.file_sound) : "Стандартный перелив";
   $("#snd-notify-name").textContent = settings.notify_sound ? fileName(settings.notify_sound) : "Стандартный колокольчик";
@@ -1502,7 +1513,7 @@ function renderChat({ preserveScroll = false } = {}) {
   if (!list.length) {
     chatWindowFirstId = null; chatWindowStart = 0;
     if (!hint) pauseMediaIn(box);
-    if (!hint) box.innerHTML = `<div class="empty-hint">Это начало переписки с <b>${esc(title)}</b>. Сообщения летят напрямую, без серверов. <svg class="ic" viewBox="0 0 24 24"><path d="M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10,10-4.48,10-10S17.52,2,12,2Zm0,18c-4.41,0-8-3.59-8-8s3.59-8,8-8,8,3.59,8,8-3.59,8-8,8Z"/><path d="M12,6c-3.31,0-6,2.69-6,6s2.69,6,6,6,6-2.69,6-6-2.69-6-6-6Zm0,10c-2.21,0-4-1.79-4-4s1.79-4,4-4,4,1.79,4,4-1.79,4-4,4Z"/></svg></div>`;
+    if (!hint) box.innerHTML = `<div class="empty-hint">Это начало переписки с <b>${esc(title)}</b>. Сообщения идут напрямую или через твой сервер. <svg class="ic" viewBox="0 0 24 24"><path d="M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10,10-4.48,10-10S17.52,2,12,2Zm0,18c-4.41,0-8-3.59-8-8s3.59-8,8-8,8,3.59,8,8-3.59,8-8,8Z"/><path d="M12,6c-3.31,0-6,2.69-6,6s2.69,6,6,6,6-2.69,6-6-2.69-6-6-6Zm0,10c-2.21,0-4-1.79-4-4s1.79-4,4-4,4,1.79,4,4-1.79,4-4,4Z"/></svg></div>`;
     updateChatBottomButton();
     return;
   }
@@ -4042,7 +4053,7 @@ function callBadgeInfo() {
     const title = p ? dispName(p) : currentCall;
     return { title, av: p ? dispAva(p) : "", letter: (title || "?")[0].toUpperCase() };
   }
-  return { title: "Звонок", av: "", letter: "S" };
+  return { title: t("Звонок"), av: "", letter: "S" };
 }
 function renderCallScreenStage() {
   const box = $("#cs-stage"), sharesBox = $("#cs-shares"), peopleBox = $("#cs-people");
@@ -5198,13 +5209,14 @@ function renderShareList() {
 // Слева — разделы, справа — выбранный раздел. «Внешний вид и темы» открывается
 // в прежней боковой панели: так фон и цвета видно сразу, пока их настраиваешь.
 const SET_NAV_GROUPS = [
+  ["", ["sec-language"]],
   ["Пользователь", ["sec-profile"]],
   ["Связь", ["sec-server", "sec-net"]],
   ["Приложение", ["sec-call", "sec-audio", "sec-notif", "sec-chat", "sec-files", "sec-system"]],
   ["Оформление", ["sec-appearance"]],
   ["", ["sec-about"]],
 ];
-let setSection = "sec-profile";
+let setSection = "sec-language";
 function isMobileUi() { return document.documentElement.classList.contains("mobile"); }
 function settingsFull() { return document.body.classList.contains("settings-full"); }
 function buildSettingsNav() {
@@ -5230,7 +5242,7 @@ function buildSettingsNav() {
   det.append(nav, close);
   const back = document.createElement("button");
   back.id = "set-back-full"; back.type = "button"; back.textContent = "← Все настройки";
-  back.onclick = () => showSettingsSection("sec-profile");
+  back.onclick = () => showSettingsSection("sec-language");
   const sum = $("#sec-appearance > summary");
   sum?.after(back);
 }
@@ -5277,13 +5289,20 @@ document.addEventListener("keydown", (e) => {
   closeSettings();
 });
 
+$("#set-language").onchange = async (e) => {
+  settings.language = e.target.value === "ru" ? "ru" : "en";
+  try { await invoke("save_settings", { settings }); } catch {}
+  try { localStorage.setItem("sd-lang", settings.language); } catch {}
+  location.reload();
+};
+
 // ---------- wire UI ----------
 $("#peer-search").addEventListener("input", renderContacts);
 $("#btn-details").onclick = () => {
   const open = document.body.classList.toggle("details-open");
   if (open) previewCamera(); else stopCameraPreview();
   // настройки открываются на весь экран (оформление — в боковой панели)
-  if (open && !isMobileUi()) showSettingsSection(setSection === "sec-appearance" ? "sec-profile" : setSection);
+  if (open && !isMobileUi()) showSettingsSection(setSection === "sec-appearance" ? "sec-language" : setSection);
   if (!open) document.body.classList.remove("settings-full", "settings-side");
   // закрыли настройки — все разделы свёрнуты к следующему открытию
   if (!open) document.querySelectorAll("#details details[open]").forEach((d) => { d.open = false; });
@@ -6425,7 +6444,7 @@ const pr = $("#presets");
 PRESETS.forEach((p) => { const b = document.createElement("button"); b.textContent = p.name; b.onclick = async () => { settings.theme = normalizeTheme(p.theme); try { await invoke("save_settings", { settings }); loadAll(); } catch (e) { toast("" + e, true); } }; pr.appendChild(b); });
 
 // ---------- аккордеон настроек: 9 секций, состояние запоминается ----------
-const ACC_SECTION_IDS = ["sec-profile", "sec-net", "sec-call", "sec-audio", "sec-notif", "sec-chat", "sec-files", "sec-appearance", "sec-system", "sec-about",
+const ACC_SECTION_IDS = ["sec-language", "sec-profile", "sec-net", "sec-call", "sec-audio", "sec-notif", "sec-chat", "sec-files", "sec-appearance", "sec-system", "sec-about",
   "theme-window", "theme-panels", "theme-text", "theme-buttons", "theme-accent", "theme-messages", "theme-inputs", "theme-call", "theme-css"];
 function sectionsOpenMap() { return (settings.sections_open && typeof settings.sections_open === "object") ? settings.sections_open : {}; }
 let accProgrammatic = false;

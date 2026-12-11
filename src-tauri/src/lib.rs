@@ -50,6 +50,7 @@ async fn save_settings(
         let mut s = settings;
         s.profile = g.profile.clone();
         s.loaddrop_dir = g.loaddrop_dir.clone();
+        crate::state::set_lang(&s.language);
         #[cfg(target_os = "linux")]
         settings::apply_autostart(s.autostart).map_err(|e| format!("Автозапуск: {e}"))?;
         *g = s.clone();

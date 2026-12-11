@@ -904,9 +904,9 @@ pub(crate) async fn process_frame(
             } else if !msg.audio.is_empty() {
                 let ext = std::path::Path::new(&msg.audio).extension()
                     .and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-                if matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "mkv") { "🎬 видео".to_string() } else { "🎵 аудио".to_string() }
+                if matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "mkv") { crate::state::tr("🎬 видео", "🎬 video").to_string() } else { crate::state::tr("🎵 аудио", "🎵 audio").to_string() }
             } else {
-                "📷 картинка".to_string()
+                crate::state::tr("📷 картинка", "📷 picture").to_string()
             };
             notify(&title, &body, icon);
             // acknowledge only to peers that understand chat-ack (0.3.12+); time uses sent_at (0.3.13+)
@@ -1097,8 +1097,8 @@ pub(crate) async fn process_frame(
                 return Ok(());
             }
             let title = match &group {
-                Some(g) if !g.name.is_empty() => format!("📞 Групповой звонок: {}", g.name),
-                _ => "📞 Входящий звонок".to_string(),
+                Some(g) if !g.name.is_empty() => format!("📞 {}: {}", crate::state::tr("Групповой звонок", "Group call"), g.name),
+                _ => crate::state::tr("📞 Входящий звонок", "📞 Incoming call").to_string(),
             };
             // телефон: звонок ждёт страницу (её может не быть — окно закрыто), а
             // звонит уведомление на весь экран, если окна не видно

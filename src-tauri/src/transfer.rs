@@ -644,7 +644,7 @@ pub(crate) async fn receive_stream(
             "size": done, "peer": peer_ip, "sha256": hash,
             "signed": checked.is_ok(), "sig_error": checked.err().unwrap_or_default(),
         }));
-        crate::signal::notify("⬆ Доступно обновление SafeDrop", &format!("{safe_name} — от {peer_ip}"), None);
+        crate::signal::notify(crate::state::tr("⬆ Доступно обновление SafeDrop", "⬆ SafeDrop update available"), &format!("{safe_name} — {} {peer_ip}", crate::state::tr("от", "from")), None);
         return Ok(());
     }
     mark_from_internet(&final_path);
@@ -654,7 +654,7 @@ pub(crate) async fn receive_stream(
     }));
     // голосовое/видео из чата: о нём уже сообщило само сообщение
     if offer.kind != "chat-media" {
-        crate::signal::notify("📥 Файл получен", &format!("{safe_name} — {peer_ip}"), None);
+        crate::signal::notify(crate::state::tr("📥 Файл получен", "📥 File received"), &format!("{safe_name} — {peer_ip}"), None);
     }
     Ok(())
 }
