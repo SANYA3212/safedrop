@@ -1214,8 +1214,9 @@ pub(crate) async fn process_frame(
                 let mut g = state.peers.lock().await;
                 if let Some(p) = g.get_mut(&ip) {
                     let mut changed = false;
-                    if let Some(a) = activity {
+                    if let Some(mut a) = activity {
                         crate::activity::touch(&ip);
+                        a.keep_start(&p.activity);
                         if p.activity != a {
                             p.activity = a;
                             changed = true;

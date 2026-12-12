@@ -1,14 +1,12 @@
 // Английский перевод интерфейса SafeDrop: русская фраза -> английская.
 // Собирается из списка русских строк интерфейса; шаблоны с {0}… — подстановки.
 export const EN = {
+"ч": "h",
+"мин": "min",
+"Показывать друзьям, во что я играю": "Show friends what I'm playing",
+"Название и иконка игры видны под твоим именем. Только доверенным контактам (со звёздочкой).": "The game's name and icon appear under your name. Only for trusted contacts (with a star).",
 "Играет в": "Playing",
-"Статус": "Status",
-"Статус: игры и программы": "Status: games and apps",
-"Показывать друзьям": "Show to friends",
-"Игры и программы": "Games and apps",
-"Только игры": "Games only",
-"Ничего": "Nothing",
-"Друзья видят под твоим именем, во что ты играешь или какая программа открыта. Статус уходит только доверенным контактам (со звёздочкой): название и иконка, без заголовков окон и файлов.": "Friends see the game you're playing or the app you have open under your name. It is sent only to trusted contacts (with a star): just the name and icon, never window titles or files.",
+"Статус": "Status",
 ") — см. «Звук» в «Звонки и звук».": ") — see «Sound» in «Calls and sound».",
 ") — там всё работает по-настоящему.": ") — everything works for real there.",
 "+ Добавить ссылку": "+ Add a link",

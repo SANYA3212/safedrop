@@ -3176,7 +3176,7 @@ pub fn run() {
             relay::start(app.handle().clone(), sport, port);
             // свои другие устройства (тот же аккаунт на ПК и телефоне)
             own::start(app.handle().clone());
-            // игра или программа под именем у друзей
+            // игра под именем у друзей
             activity::start(app.handle().clone());
             // QUIC server (beta): only when enabled, TCP path untouched otherwise
             let qhandle = app.handle().clone();

@@ -51,7 +51,7 @@ export async function invoke(cmd, args = {}) {
     case "scan_network": return [];
     case "get_transfers": return [];
     case "fullscreen_app_running": return false;
-    case "get_activity": return { kind: "game", name: "Dota 2", icon: "" };
+    case "get_activity": return { kind: "game", name: "Dota 2", icon: "", started: Date.now() - 12 * 60000 };
     case "send_file": throw "демо-режим: запусти приложение";
     case "open_loaddrop": return;
     case "move_loaddrop": return;
@@ -148,8 +148,8 @@ function demoPeer(ip, name, nickname, online, state = "idle", ping = 18, activit
 }
 function demoPeers() {
   return [
-    demoPeer("26.0.0.2", L("Лёша", "Alex"), L("Alex", ""), true, "idle", 12, { kind: "game", name: "Counter-Strike 2", icon: "" }),
-    demoPeer("26.0.0.3", L("Маша", "Masha"), L("Masha", ""), true, "incall", 24, { kind: "app", name: "Blender", icon: "" }),
+    demoPeer("26.0.0.2", L("Лёша", "Alex"), L("Alex", ""), true, "idle", 12, { kind: "game", name: "Counter-Strike 2", icon: "", started: Date.now() - 80 * 60000 }),
+    demoPeer("26.0.0.3", L("Маша", "Masha"), L("Masha", ""), true, "incall", 24),
     demoPeer("26.0.0.4", L("Рабочий ПК", "Work PC"), "", false),
   ];
 }

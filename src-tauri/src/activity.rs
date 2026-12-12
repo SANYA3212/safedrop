@@ -1,9 +1,8 @@
-//! Статус «во что играет / чем занят» — как в Discord, под именем контакта.
+//! Статус «во что играет» — как в Discord, под именем контакта.
 //!
-//! Что уходит друзьям: только название игры или программы и её иконка.
-//! Заголовки окон, имена файлов и пути никуда не передаются. Что показывать,
-//! решает настройка `share_activity`: "all" — игры и программы, "games" —
-//! только игры, "off" — ничего.
+//! Что уходит друзьям: только название игры и её иконка. Другие программы не
+//! показываются; заголовки окон, имена файлов и пути никуда не передаются.
+//! Выключается настройкой `share_game`.
 //!
 //! Игру узнаём без сети: по библиотекам Steam и Epic, папкам других магазинов
 //! и списку игр, который ведёт сама Windows (GameConfigStore).
@@ -23,7 +22,7 @@ const STALE_AFTER: Duration = Duration::from_secs(150);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Activity {
-    /// "game" | "app" | "" — ничего не показывать
+    /// "game" | "" — ничего не показывать
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
@@ -31,6 +30,13 @@ pub struct Activity {
     /// data:image/png;base64,… или пусто
     #[serde(default)]
     pub icon: String,
+    /// когда игру запустили, мс по часам этого компьютера; 0 — неизвестно
+    #[serde(default)]
+    pub started: i64,
+    /// По сети идёт не время запуска, а сколько секунд игра уже идёт: часы у
+    /// друзей могут врать. Здесь же при приёме превращается в `started`.
+    #[serde(default, skip_serializing)]
+    pub secs: Option<u64>,
 }
 
 impl Activity {
@@ -38,11 +44,24 @@ impl Activity {
     /// управляющих и «переворачивающих» символов, иконка — маленький PNG.
     pub fn sanitized(self) -> Activity {
         let name = clean_name(&self.name);
-        if name.is_empty() || !matches!(self.kind.as_str(), "game" | "app") {
+        if name.is_empty() || self.kind != "game" {
             return Activity::default();
         }
         let icon = if small_png(&self.icon) { self.icon } else { String::new() };
-        Activity { kind: self.kind, name, icon }
+        // больше 30 дней или не указано — время просто не показываем
+        let started = match self.secs {
+            Some(s) if s <= 30 * 24 * 3600 => chrono::Utc::now().timestamp_millis() - s as i64 * 1000,
+            _ => 0,
+        };
+        Activity { kind: self.kind, name, icon, started, secs: None }
+    }
+
+    /// Статус повторяется каждые 15 с, и время запуска каждый раз чуть «плавает»
+    /// из-за задержек сети: пока это та же игра, оставить прежнее.
+    pub fn keep_start(&mut self, old: &Activity) {
+        if self.name == old.name && old.started > 0 && (self.started - old.started).abs() < 20_000 {
+            self.started = old.started;
+        }
     }
 }
 
@@ -100,7 +119,7 @@ pub async fn get_activity() -> Activity {
     MINE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Следит за играми и активной программой; о переменах сообщает интерфейсу,
+/// Следит за запущенными играми; о переменах сообщает интерфейсу,
 /// а тот рассылает их контактам вместе с «в звонке».
 #[cfg(windows)]
 pub fn start(app: tauri::AppHandle) {
@@ -108,17 +127,12 @@ pub fn start(app: tauri::AppHandle) {
     let spawned = std::thread::Builder::new().name("activity".into()).spawn(move || {
         let mut watch = win::Watch::default();
         loop {
-            let mode = {
+            let show = {
                 let state: tauri::State<'_, crate::state::AppState> = app.state();
                 let s = state.settings.blocking_lock();
-                s.share_activity.clone()
+                s.share_game
             };
-            let now = if mode == "off" {
-                watch = win::Watch::default();
-                Activity::default()
-            } else {
-                watch.tick(mode == "games")
-            };
+            let now = if show { watch.tick() } else { Activity::default() };
             let changed = {
                 let mut mine = MINE.lock().unwrap_or_else(|e| e.into_inner());
                 let changed = *mine != now;
@@ -150,8 +164,6 @@ mod rules {
         "wallpaper32", "wallpaper64", "ui32", "webwallpaper32", "rvrvpngui", "easyanticheat",
         "easyanticheat_eos", "start_protected_game", "crashreportclient", "unitycrashhandler64",
         "unitycrashhandler32", "crashpad_handler",
-        // менеджеры паролей: незачем рассказывать, что они открыты
-        "keepass", "keepassxc", "1password", "bitwarden", "lastpass", "dashlane", "protonpass",
     ];
     /// Лежат в папках игр, но играми не являются.
     const NOT_GAMES: &[&str] = &[
@@ -257,7 +269,7 @@ mod win {
         RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ,
     };
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, EnumWindows, GetClassLongPtrW, GetForegroundWindow, GetIconInfo, GetWindowTextLengthW,
@@ -273,7 +285,6 @@ mod win {
     enum Class {
         Ignore,
         Game(Activity),
-        App(Activity),
     }
 
     #[derive(Default)]
@@ -283,14 +294,10 @@ mod win {
         known_at: Option<Instant>,
         minecraft: Option<Activity>,
         game_pid: u32,
-        app: Option<(u32, Activity)>,
-        /// новая программа показывается со второй проверки подряд, чтобы
-        /// статус не мигал при Alt+Tab
-        candidate: String,
     }
 
     impl Watch {
-        pub fn tick(&mut self, games_only: bool) -> Activity {
+        pub fn tick(&mut self) -> Activity {
             let windows = visible_windows();
             let front = foreground_pid();
             let mut pids: Vec<u32> = windows.keys().copied().collect();
@@ -307,30 +314,9 @@ mod win {
                 .or_else(|| pids.iter().copied().find(|p| is_game(p)));
             self.game_pid = game.unwrap_or(0);
             if let Some(Class::Game(a)) = game.and_then(|p| classes.get(&p)) {
-                return a.clone();
+                return Activity { started: process_started(self.game_pid), ..a.clone() };
             }
-            if games_only {
-                self.app = None;
-                return Activity::default();
-            }
-            match classes.get(&front) {
-                Some(Class::App(a)) => {
-                    let same = self.app.as_ref().is_some_and(|(_, old)| old.name == a.name);
-                    if same || self.app.is_none() || self.candidate == a.name {
-                        self.app = Some((front, a.clone()));
-                        self.candidate.clear();
-                    } else {
-                        self.candidate = a.name.clone();
-                    }
-                }
-                // на экране SafeDrop или рабочий стол: прежняя программа
-                // остаётся статусом, пока она открыта
-                _ => self.candidate.clear(),
-            }
-            if self.app.as_ref().is_some_and(|(pid, _)| !classes.contains_key(pid)) {
-                self.app = None;
-            }
-            self.app.as_ref().map(|(_, a)| a.clone()).unwrap_or_default()
+            Activity::default()
         }
 
         fn class_of(&mut self, path: &str, hwnd: isize) -> Class {
@@ -342,12 +328,12 @@ mod win {
                     return Class::Ignore;
                 }
                 if self.minecraft.as_ref().is_none_or(|a| a.icon.is_empty()) {
-                    self.minecraft = Some(Activity { kind: "game".into(), name: "Minecraft".into(), icon: window_icon(hwnd) });
+                    self.minecraft = Some(Activity { kind: "game".into(), name: "Minecraft".into(), icon: window_icon(hwnd), ..Default::default() });
                 }
                 return self.minecraft.clone().map_or(Class::Ignore, Class::Game);
             }
             if let Some((class, at)) = self.classes.get(&key) {
-                if !matches!(class, Class::App(_)) || at.elapsed() < RECHECK {
+                if matches!(class, Class::Game(_)) || at.elapsed() < RECHECK {
                     return class.clone();
                 }
             }
@@ -368,21 +354,17 @@ mod win {
                 self.known_games = windows_known_games();
                 self.known_at = Some(Instant::now());
             }
-            let game = rules::looks_like_game(path, self.known_games.contains(key));
-            let named = if game { steam_name(path).or_else(|| epic_name(key)) } else { None };
-            let name = named.map(|n| clean_name(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| {
+            if !rules::looks_like_game(path, self.known_games.contains(key)) {
+                return Class::Ignore;
+            }
+            let name = steam_name(path).or_else(|| epic_name(key)).map(|n| clean_name(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| {
                 let (description, product) = version_strings(path);
                 rules::pretty(path, &description, &product)
             });
             if name.is_empty() {
                 return Class::Ignore;
             }
-            let icon = file_icon(path);
-            if game {
-                Class::Game(Activity { kind: "game".into(), name, icon })
-            } else {
-                Class::App(Activity { kind: "app".into(), name, icon })
-            }
+            Class::Game(Activity { kind: "game".into(), name, icon: file_icon(path), ..Default::default() })
         }
     }
 
@@ -443,6 +425,20 @@ mod win {
             let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
             let _ = CloseHandle(h);
             ok.then(|| String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]))
+        }
+    }
+
+    /// Когда запущен процесс, мс с 1970 года; 0 — не узнать.
+    fn process_started(pid: u32) -> i64 {
+        // SAFETY: дескриптор закрывается здесь же, выходные значения локальные
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return 0 };
+            let (mut created, mut a, mut b, mut c) = Default::default();
+            let ok = GetProcessTimes(h, &mut created, &mut a, &mut b, &mut c).is_ok();
+            let _ = CloseHandle(h);
+            let ticks = ((created.dwHighDateTime as i64) << 32) | created.dwLowDateTime as i64;
+            // FILETIME: сотни наносекунд с 1601 года
+            if ok && ticks > 0 { ticks / 10_000 - 11_644_473_600_000 } else { 0 }
         }
     }
 
@@ -668,7 +664,6 @@ mod win {
                 let (what, a) = match class {
                     Class::Ignore => ("-", Activity::default()),
                     Class::Game(a) => ("ИГРА", a),
-                    Class::App(a) => ("программа", a),
                 };
                 println!("{what} {} (иконка {} Б)  <=  {path}", a.name, a.icon.len());
                 if !a.name.is_empty() {
@@ -686,8 +681,11 @@ mod win {
                 show(w.class_of(p, 0), p);
             }
             let started = Instant::now();
-            let a = w.tick(false);
+            let a = w.tick();
             println!("статус: {} {}, проверка заняла {:?}", a.kind, a.name, started.elapsed());
+            let age = chrono::Utc::now().timestamp_millis() - process_started(std::process::id());
+            println!("время работы этого процесса: {age} мс");
+            assert!((0..120_000).contains(&age));
             if let Ok(out) = std::env::var("ACTIVITY_HTML") {
                 std::fs::write(out, html).unwrap();
             }
@@ -709,11 +707,12 @@ mod tests {
 
     #[test]
     fn network_activity_is_checked() {
-        let a = |kind: &str, name: &str| Activity { kind: kind.into(), name: name.into(), icon: String::new() }.sanitized();
+        let a = |kind: &str, name: &str| Activity { kind: kind.into(), name: name.into(), ..Default::default() }.sanitized();
         assert_eq!(a("game", "  Dota\u{202E} 2\n").name, "Dota 2");
         assert_eq!(a("virus", "Dota 2"), Activity::default());
+        assert_eq!(a("app", "Steam"), Activity::default());
         assert_eq!(a("game", " \u{200B} "), Activity::default());
-        assert_eq!(a("app", &"я".repeat(5000)).name.chars().count(), 60);
+        assert_eq!(a("game", &"я".repeat(5000)).name.chars().count(), 60);
         assert_eq!(clean_name("Tom Clancy's Rainbow Six® Siege™"), "Tom Clancy's Rainbow Six Siege");
     }
 
@@ -727,8 +726,26 @@ mod tests {
         assert!(!small_png("https://example.com/a.png"));
         assert!(!small_png(&format!("{ICON_PREFIX}{}", "A".repeat(20_000))));
         // плохая иконка не отменяет название
-        let a = Activity { kind: "game".into(), name: "Dota 2".into(), icon: "https://example.com/a.png".into() }.sanitized();
+        let a = Activity { kind: "game".into(), name: "Dota 2".into(), icon: "https://example.com/a.png".into(), ..Default::default() }.sanitized();
         assert_eq!((a.name.as_str(), a.icon.as_str()), ("Dota 2", ""));
+    }
+
+    #[test]
+    fn play_time_comes_as_seconds() {
+        let got = |json: &str| serde_json::from_str::<Activity>(json).unwrap().sanitized();
+        let ago = |a: &Activity| (chrono::Utc::now().timestamp_millis() - a.started) / 1000;
+        let a = got(r#"{"kind":"game","name":"Dota 2","secs":3600}"#);
+        assert!((3600..3605).contains(&ago(&a)));
+        // чужому времени запуска не верим, без секунд времени нет
+        assert_eq!(got(r#"{"kind":"game","name":"Dota 2","started":5}"#).started, 0);
+        assert_eq!(got(r#"{"kind":"game","name":"Dota 2","secs":99999999999}"#).started, 0);
+        // повтор того же статуса ничего не меняет, перезапуск игры — меняет
+        let mut same = got(r#"{"kind":"game","name":"Dota 2","secs":3605}"#);
+        same.keep_start(&a);
+        assert_eq!(same, a);
+        let mut again = got(r#"{"kind":"game","name":"Dota 2","secs":1}"#);
+        again.keep_start(&a);
+        assert!(ago(&again) < 10);
     }
 
     #[test]
@@ -746,7 +763,7 @@ mod tests {
     fn games_apps_and_system_windows() {
         let win = "C:\\Windows";
         assert!(rules::ignored("C:\\WINDOWS\\explorer.exe", win));
-        assert!(rules::ignored("D:\\Apps\\KeePassXC.exe", win));
+        assert!(rules::ignored("D:\\Steam\\steamapps\\common\\wallpaper_engine\\wallpaper64.exe", win));
         assert!(!rules::ignored("C:\\Windows Games\\game.exe", win));
         assert!(rules::looks_like_game("D:\\Steam\\steamapps\\common\\Rust\\RustClient.exe", false));
         assert!(rules::looks_like_game("B:\\Game\\Factorio\\factorio.exe", true));
