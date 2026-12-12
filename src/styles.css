@@ -80,14 +80,14 @@ body:not(.details-open) #details { display: none; }
 .contact .meta small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .contact .meta small .ic { vertical-align: -2px; }
 .act-ic { width: 16px; height: 16px; margin-right: 5px; vertical-align: -3px; border-radius: 3px; object-fit: contain; }
-.contact .meta small .ic.act-ic, #rc-activity .ic.act-ic { width: 15px; height: 15px; vertical-align: -3px; }
+.contact .meta small .ic.act-ic, #rc-activity .ic.act-ic, #me-ip .ic.act-ic { width: 15px; height: 15px; vertical-align: -3px; }
 .unread { font-size: 11px; font-weight: 800; background: var(--accent); border-radius: 99px; min-width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; padding: 0 6px; }
 .empty-hint { color: var(--muted); font-size: 13px; padding: 16px 8px; line-height: 1.6; }
 .empty-hint b { color: var(--text); }
 #me-card { display: flex; gap: 9px; align-items: center; margin: 10px; padding: 9px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
 .me-meta { flex: 1; min-width: 0; }
 .me-meta b { display: block; font-size: 13px; }
-.me-meta span { font-size: 11px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me-meta > span { font-size: 11px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #me-card button { background: transparent; border: 0; font-size: 17px; cursor: pointer; }
 #me-card #me-update { color: #3ddc84; background: rgba(61, 220, 132, .16); border-radius: 50%; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; box-shadow: 0 0 0 0 rgba(61, 220, 132, .5); animation: upd-pulse 2.2s ease-out 6; }
 #me-card #me-update.hidden { display: none; }

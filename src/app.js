@@ -669,6 +669,9 @@ function activityHTML(a) {
   const icon = safeImg(a.icon);
   return `${icon ? `<img class="act-ic" src="${esc(icon)}" alt="" />` : a.kind === "game" ? PAD_ICON : ""}<span class="act-name" data-no-i18n>${esc(a.name)}</span>`;
 }
+function activityLineHTML(a) {
+  return `${a.kind === "game" ? "<span>Играет в</span> " : ""}${activityHTML(a)}`;
+}
 function contactStatusHTML(p) {
   if (!p.online) return `<small><span style="color:#666">●</span> <span>не в сети</span></small>`;
   const a = activityOf(p), busy = p.state && p.state !== "idle";
@@ -800,7 +803,7 @@ function renderPeerCard() {
     : `<span style="color:#666">●</span> не в сети${p.last_seen ? ` · был в ${esc(String(p.last_seen).slice(0, 5))}` : ""}`;
   const act = activityOf(p);
   $("#rc-activity").classList.toggle("hidden", !act);
-  setUiHtml($("#rc-activity"), act ? `${act.kind === "game" ? "<span>Играет в</span> " : ""}${activityHTML(act)}` : "");
+  setUiHtml($("#rc-activity"), act ? activityLineHTML(act) : "");
   $("#rc-ping").title = p.online ? "" : (srvDown()
     ? "Сервер сейчас недоступен — друг не отвечает и напрямую (LAN, Radmin)"
     : "Друг не отвечает ни по одному адресу: SafeDrop у него закрыт или нет сети");
@@ -3488,12 +3491,21 @@ let srvIce = { mode: "p2p" };
 function srvShort(id) { return String(id || "").slice(0, 8); }
 function fpGroups(fp) { return (String(fp || "").match(/.{1,4}/g) || []).join(" "); }
 async function refreshSrvIce() { try { srvIce = (await invoke("server_ice")) || { mode: "p2p" }; } catch { srvIce = { mode: "p2p" }; } }
+let myActivity = { kind: "", name: "", icon: "" }; // во что играю — присылает Rust (activity.rs)
+let myAddrLine = "…";
+// под моим ником: то же, что видят друзья; нет игры или программы — мой адрес
+function renderMyStatus() {
+  const a = activityOf({ online: true, activity: myActivity });
+  $("#me-ip").title = a ? `${a.name} · ${myAddrLine}` : myAddrLine;
+  setUiHtml($("#me-ip"), a ? activityLineHTML(a) : esc(myAddrLine));
+}
 async function refreshMyIp() {
   try {
     const ips = await invoke("get_my_ips");
     myIps = ips;
     const viaServer = ips.filter((x) => x.startsWith("sd-"));
-    $("#me-ip").textContent = (viaServer.length ? viaServer : ips).map(showAddr).join(" · ");
+    myAddrLine = (viaServer.length ? viaServer : ips).map(showAddr).join(" · ");
+    renderMyStatus();
     myIp = ips.find((x) => x.startsWith("sd-")) || ips.find((x) => x.startsWith("26.")) || ips[0] || "";
   } catch {}
 }
@@ -6281,7 +6293,6 @@ function myPresenceDetail() {
   if (Object.keys(myShares).length) return "показывает экран";
   return "";
 }
-let myActivity = { kind: "", name: "", icon: "" }; // во что играю — присылает Rust (activity.rs)
 function sendPresence() {
   if (isDemo || !peers.length) return;
   const payload = { kind: "presence", state: myPresence(), detail: myPresenceDetail() };
@@ -6295,10 +6306,11 @@ function sendPresence() {
   }
 }
 setInterval(sendPresence, 15000);
-if (!isDemo) {
-  listen("safedrop-activity", (e) => { myActivity = e.payload || { kind: "", name: "", icon: "" }; sendPresence(); });
-  invoke("get_activity").then((a) => { if (a?.name) myActivity = a; }).catch(() => {});
-}
+listen("safedrop-activity", (e) => {
+  myActivity = e.payload || { kind: "", name: "", icon: "" };
+  renderMyStatus(); sendPresence();
+});
+invoke("get_activity").then((a) => { if (a?.name) { myActivity = a; renderMyStatus(); } }).catch(() => {});
 // перезагрузка страницы = смерть звонка/показа: тормозим её во время голоса
 window.addEventListener("beforeunload", (e) => {
   if (inVoice() || Object.keys(myShares).length || voiceStarting || voiceRecorder?.state === "recording") { e.preventDefault(); e.returnValue = ""; }

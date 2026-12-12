@@ -51,6 +51,7 @@ export async function invoke(cmd, args = {}) {
     case "scan_network": return [];
     case "get_transfers": return [];
     case "fullscreen_app_running": return false;
+    case "get_activity": return { kind: "game", name: "Dota 2", icon: "" };
     case "send_file": throw "демо-режим: запусти приложение";
     case "open_loaddrop": return;
     case "move_loaddrop": return;
