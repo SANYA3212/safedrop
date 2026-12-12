@@ -107,6 +107,7 @@ SafeDrop is a free peer-to-peer file transfer, chat and calling app for Windows.
 - Finds friends on the local network and in Radmin VPN, or you add them by IP address.
 - Works directly between computers or through your own SafeDrop Server on Linux. It switches between the two by itself.
 - Your own nickname and picture. You can also rename a contact just for yourself.
+- See what game your friends are playing and for how long. Only trusted contacts see yours, and you can turn it off.
 - One account on the computer and an Android phone. The phone is connected with a QR code. The phone app is a beta and lives in the [`android-beta`](https://github.com/SANYA3212/safedrop/tree/android-beta) branch.
 - Network diagnostics and a button that opens the firewall ports.
 
@@ -250,6 +251,7 @@ SafeDrop это бесплатная программа для Windows: пере
 - Находит друзей в локальной сети и в Radmin VPN, можно добавить и по IP.
 - Работает напрямую между компьютерами или через свой SafeDrop Server на Linux. Переключается между ними сам.
 - Свой ник и аватарка. Контакт можно переименовать только у себя.
+- Видно, во что играют друзья и как долго. Твою игру видят только доверенные контакты, это можно выключить.
 - Один аккаунт на компьютере и телефоне с Android. Телефон подключается по QR-коду. Приложение для телефона пока в бете, оно в ветке [`android-beta`](https://github.com/SANYA3212/safedrop/tree/android-beta).
 - Диагностика сети и кнопка, которая открывает порты в брандмауэре.
 

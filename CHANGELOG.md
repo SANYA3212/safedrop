@@ -6,12 +6,24 @@
 
 ## [Не выпущено]
 
+## [0.3.49] — 2026-12-12
+
 ### Добавлено
-- Под именем контакта видно, во что он играет, как в Discord: маленькая иконка, название игры и сколько она уже запущена. Они стоят там, где раньше были пинг и ключ сервера; адрес и пинг остались в карточке контакта и в шапке чата. Игры SafeDrop узнаёт сам: по библиотекам Steam и Epic и по списку игр Windows. Другие программы не показываются. Видят только доверенные контакты (со звёздочкой), а выключить можно в «Настройки → Профиль → Статус». Свою игру видно внизу слева, под своим ником. Чтобы видеть игры друг друга, новая версия нужна обоим.
+- Под именем контакта видно, во что он играет: иконка, название и сколько игра уже запущена. Раньше там были пинг и ключ сервера, они остались в карточке контакта и в шапке чата.
+- Своя игра видна внизу слева, под твоим ником.
+- SafeDrop узнаёт игры из Steam и Epic и те, что знает сама Windows. Другие программы не показываются.
+- Игру видят только доверенные контакты (со звёздочкой). Выключить можно в «Настройки → Профиль → Статус». Чтобы видеть игры друг друга, обновиться нужно обоим.
 - В README подробный список всего, что умеет SafeDrop: файлы, чат, группы, звонки, связь, оформление и остальное. По-английски и по-русски. Заодно исправлено описание голосовых: на компьютере кнопку микрофона нажимают, а не держат.
 
 ### Исправлено
 - В README вернулись значки вверху: версия, Windows, Tauri, Rust и лицензия.
+
+### English
+- You can see what a contact is playing right under their name: the icon, the name and how long the game has been running. The ping and server key that used to be there are still in the contact card and the chat header.
+- Your own game is shown at the bottom left, under your nickname.
+- SafeDrop recognizes games from Steam and Epic and the ones Windows knows about. Other programs are not shown.
+- Only trusted contacts (with a star) see your game. You can turn it off in **Settings → Profile → Status**. Both of you need this version to see each other's games.
+- README: a full list of features in English and Russian, and the badges are back at the top.
 
 ## [0.3.48] — 2026-12-11
 
