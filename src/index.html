@@ -116,7 +116,7 @@
       <div class="card" id="peer-card">
         <div class="card-banner"></div>
         <div class="peer-top"><span id="rc-avatar" class="ava lg"><span>?</span></span>
-          <div><h2 id="rc-nick">—</h2><div id="rc-sub" class="muted">—</div><div id="rc-ping" class="muted">—</div></div>
+          <div><h2 id="rc-nick">—</h2><div id="rc-sub" class="muted">—</div><div id="rc-ping" class="muted">—</div><div id="rc-activity" class="muted hidden"></div></div>
         </div>
         <div class="grid4"><button id="rc-rename" title="Локальное имя"><svg class="ic" viewBox="0 0 24 24"><path d="M20.71,7.04a1,1,0,0,0,0-1.41l-2.34-2.34a1,1,0,0,0-1.41,0l-1.83,1.83,3.75,3.75Z"/><path d="M3,17.25V21H6.75L17.81,9.94,14.06,6.19Z"/></svg></button><button id="rc-avatar-btn" title="Назначить аватарку"><svg class="ic" viewBox="0 0 24 24"><path d="M20,3H4A2,2,0,0,0,2,5V16.76l4.88-4.88A3,3,0,0,1,11,11.76l.87-.88A3,3,0,0,1,14,10a3,3,0,0,1,2.12.88L22,16.76V5A2,2,0,0,0,20,3ZM11,9a2,2,0,1,1,2-2A2,2,0,0,1,11,9ZM21.93,19.51a2,2,0,0,1-1.42,1.42A1.7,1.7,0,0,1,20,21H4a1.7,1.7,0,0,1-.51-.07,2,2,0,0,1-1.42-1.42L4,17.58l4.29-4.29a1,1,0,0,1,1.42,0L11,14.59l2.29-2.3a1,1,0,0,1,1.42,0L20,17.58Z"/></svg></button><button id="rc-trust" title="Доверенный"><svg class="ic" viewBox="0 0 24 24"><path d="M12,2l3.09,6.26L22,9.27l-5,4.87,1.18,6.88L12,17.77l-6.18,3.25L7,14.14,2,9.27l6.91-1.01Z"/></svg></button><button id="rc-del" title="Удалить"><svg class="ic" viewBox="0 0 24 24"><path d="M17,4V5H15V4H9V5H7V4A2,2,0,0,1,9,2h6A2,2,0,0,1,17,4Z"/><path d="M20,6H4A1,1,0,0,0,4,8H5V20a2,2,0,0,0,2,2H17a2,2,0,0,0,2-2V8h1a1,1,0,0,0,0-2Z"/></svg></button></div>
       </div>
@@ -138,6 +138,12 @@
               <div class="grow"><input id="set-nick" placeholder="Мой ник" maxlength="32" /><button id="btn-avatar-pick" data-set-label="Сменить аватарку">Сменить аватарку…</button></div>
             </div>
             <button id="btn-profile-save" class="primary wide">Сохранить и разослать</button>
+          </div>
+          <div class="card"><h3>Статус</h3>
+            <label data-set-label="Статус: игры и программы">Показывать друзьям
+              <select id="set-share-activity"><option value="all">Игры и программы</option><option value="games">Только игры</option><option value="off">Ничего</option></select>
+            </label>
+            <div class="muted">Друзья видят под твоим именем, во что ты играешь или какая программа открыта. Уходят только название и иконка, без заголовков окон и файлов.</div>
           </div>
         </details>
 

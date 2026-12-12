@@ -1152,6 +1152,7 @@ pub async fn apply_presence(app: &AppHandle) {
                             phash: String::new(),
                             state: "idle".into(),
                             detail: String::new(),
+                            activity: Default::default(),
                             ips: vec![ip.clone()],
                             version: info.ver.clone(),
                         },

@@ -1,3 +1,4 @@
+mod activity;
 mod chatstore;
 mod discovery;
 #[cfg(target_os = "linux")]
@@ -173,7 +174,7 @@ async fn add_peer(
         nickname: String::new(), avatar: String::new(), custom_avatar: String::new(),
         trusted: true, online: false, ping_ms: None, last_seen: None,
         supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
-        phash: String::new(), state: "idle".into(), detail: String::new(),
+        phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
         ips: vec![ip.clone()],
         version: String::new(),
     };
@@ -446,7 +447,7 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
                     trusted: false, online: true,
                     supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
                     ping_ms: Some(*ping), last_seen: Some(now.clone()),
-                    phash: String::new(), state: "idle".into(), detail: String::new(),
+                    phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
                     ips: vec![ip.clone()],
                     version: String::new(),
                 });
@@ -3175,6 +3176,8 @@ pub fn run() {
             relay::start(app.handle().clone(), sport, port);
             // свои другие устройства (тот же аккаунт на ПК и телефоне)
             own::start(app.handle().clone());
+            // игра или программа под именем у друзей
+            activity::start(app.handle().clone());
             // QUIC server (beta): only when enabled, TCP path untouched otherwise
             let qhandle = app.handle().clone();
             let (qon, qport): (bool, u16) = app.state::<AppState>()
@@ -3248,7 +3251,8 @@ pub fn run() {
                     let state: tauri::State<'_, AppState> = handle4.state();
                     let port = state.settings.lock().await.tcp_port;
                     let dead = signal::dead_online(&state, port).await;
-                    if !dead.is_empty() {
+                    let stale = activity::expire(&mut *state.peers.lock().await);
+                    if !dead.is_empty() || stale {
                         settings::persist_peers(&state);
                         let peers: Vec<Peer> =
                             state.peers.lock().await.values().cloned().collect();
@@ -3273,7 +3277,7 @@ pub fn run() {
             pick_files, pick_image, pick_bg_media, pick_folder, pick_audio, read_image_dataurl,
             clear_peers, scan_debug, factory_reset, open_firewall, set_ctx_menu, refresh_ctx_menu, get_pending_send,
             fix_mic_blocked, take_mic_reset_flag, clear_cache, open_mic_settings,
-            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, ghupdate::check_github_update, ghupdate::download_github_update,
+            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, activity::get_activity, ghupdate::check_github_update, ghupdate::download_github_update,
             server_status, server_configure, server_trust_key, server_ice,
             pair_start, pair_cancel, pair_join,
             // браузер «вместе» — только на компьютере

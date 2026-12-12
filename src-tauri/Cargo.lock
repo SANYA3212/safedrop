@@ -3626,6 +3626,7 @@ dependencies = [
  "ndk-context",
  "notify-rust",
  "open",
+ "png 0.18.1",
  "quinn",
  "rcgen",
  "rfd",

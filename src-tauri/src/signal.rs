@@ -103,8 +103,10 @@ pub(crate) enum Frame {
     ScreenStop { from: String, share_id: String, #[serde(default)] request: bool },
     #[serde(rename = "profile-hash")]
     ProfileHash { hash: String, device: String },
+    /// `activity`: нет поля — не трогать (старая версия или телефон того же
+    /// аккаунта), пустое — статуса нет.
     #[serde(rename = "presence")]
-    Presence { state: String, #[serde(default)] detail: String },
+    Presence { state: String, #[serde(default)] detail: String, #[serde(default)] activity: Option<crate::activity::Activity> },
     #[serde(rename = "chat-delete")]
     ChatDelete { from: String, ids: Vec<String>, all: bool },
     #[serde(rename = "chat-edit")]
@@ -680,7 +682,7 @@ pub(crate) async fn process_frame(
                     avatar: String::new(), custom_avatar: String::new(),
                     trusted: false, online: true, ping_ms: None, last_seen: None,
                     supports_file_confirm: file_confirm, supports_chat_ack: chat_ack, supports_watch: watch,
-                    phash: String::new(), state: "idle".into(), detail: String::new(),
+                    phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
                     ips: vec![ip.clone()],
                     version: String::new(),
                 });
@@ -1177,7 +1179,7 @@ pub(crate) async fn process_frame(
                     avatar: String::new(), custom_avatar: String::new(),
                     trusted: false, online: true, ping_ms: None, last_seen: None,
                     supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
-                    phash: String::new(), state: "idle".into(), detail: String::new(),
+                    phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
                     ips: vec![ip.clone()],
                     version: String::new(),
                 });
@@ -1200,23 +1202,31 @@ pub(crate) async fn process_frame(
                 tokio::spawn(async move { announce_to(&app2, &ip2).await; });
             }
         }
-        Frame::Presence { state: st, detail } => {
+        Frame::Presence { state: st, detail, activity } => {
             let st = if ["idle", "incall", "sharing", "incall+sharing"].contains(&st.as_str()) {
                 st
             } else {
                 "idle".to_string()
             };
             let detail = detail.chars().take(60).collect::<String>();
+            let activity = activity.map(|a| a.sanitized());
             let changed = {
                 let mut g = state.peers.lock().await;
                 if let Some(p) = g.get_mut(&ip) {
+                    let mut changed = false;
+                    if let Some(a) = activity {
+                        crate::activity::touch(&ip);
+                        if p.activity != a {
+                            p.activity = a;
+                            changed = true;
+                        }
+                    }
                     if p.state != st || p.detail != detail {
                         p.state = st;
                         p.detail = detail;
-                        true
-                    } else {
-                        false
+                        changed = true;
                     }
+                    changed
                 } else {
                     false
                 }
@@ -1968,6 +1978,7 @@ pub async fn dead_online(state: &AppState, port: u16) -> Vec<String> {
                 p.ping_ms = None;
                 p.state = "idle".into();
                 p.detail = String::new();
+                p.activity = Default::default();
             }
         }
     }

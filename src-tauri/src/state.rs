@@ -291,6 +291,8 @@ pub struct Settings {
     pub show_typing: bool, // send "typing…" indicator while composing
     #[serde(default = "def_true")]
     pub read_receipts: bool,
+    #[serde(default = "def_share_activity")]
+    pub share_activity: String, // all | games | off: игра/программа под именем у друзей
     #[serde(default = "def_true")]
     pub duck_media: bool, // quieter YouTube/browser video while someone in the call talks
     #[serde(default = "def_duck_level")]
@@ -330,6 +332,7 @@ pub fn set_lang(code: &str) {
 pub fn tr(ru: &'static str, en: &'static str) -> &'static str {
     if LANG_RU.load(std::sync::atomic::Ordering::Relaxed) { ru } else { en }
 }
+fn def_share_activity() -> String { "all".into() }
 fn def_quality() -> String { "medium".into() }
 fn def_udp_port() -> u16 { 47833 }
 fn def_idle() -> String { "idle".into() }
@@ -416,6 +419,7 @@ impl Default for Settings {
             udp_port: def_udp_port(),
             show_typing: true,
             read_receipts: true,
+            share_activity: def_share_activity(),
             duck_media: true,
             duck_level: 30,
             scan_adapters: Vec::new(),
@@ -461,6 +465,9 @@ pub struct Peer {
     pub state: String, // idle | incall | sharing | incall+sharing
     #[serde(default)]
     pub detail: String, // e.g. who they're calling / group name
+    /// Во что играет или какая программа открыта (см. activity.rs).
+    #[serde(default)]
+    pub activity: crate::activity::Activity,
     #[serde(default)]
     pub ips: Vec<String>, // all known addresses of this contact (primary = ip)
 }

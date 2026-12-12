@@ -540,6 +540,8 @@ async function loadAll() {
   if (st) st.checked = settings.show_typing !== false;
   const rr = $("#set-read-receipts");
   if (rr) rr.checked = settings.read_receipts !== false;
+  const sa = $("#set-share-activity");
+  if (sa) sa.value = ["all", "games", "off"].includes(settings.share_activity) ? settings.share_activity : "all";
   $("#set-audio-player-style").value = audioPlayerStyle();
   document.querySelectorAll(".audio-player").forEach((el) => el.setAudioStyle());
   const dk = $("#set-duck"), dl = $("#set-duck-level");
@@ -651,11 +653,30 @@ function filteredPeers() {
 function renderAll() { renderContacts(); renderGroups(); renderConv(); renderPeerCard(); }
 let contactsSignature = "", convSignature = "", peerCardSignature = "", groupsSignature = "";
 function peerDisplay(p) {
-  return p ? [p.ip, dispName(p), p.nickname, dispAva(p), p.online, p.ping_ms, p.trusted, liveAddr(p), peerAddrs(p), p.state, p.detail] : null;
+  return p ? [p.ip, dispName(p), p.nickname, dispAva(p), p.online, p.ping_ms, p.trusted, liveAddr(p), peerAddrs(p), p.state, p.detail, p.activity] : null;
 }
 function selectedDisplay() {
   const g = curGroup();
   return g ? ["group", g.id, g.name, g.avatar, g.members.map((ip) => peerDisplay(peers.find((p) => p.ip === ip)) || ip)] : ["peer", selectedIp, peerDisplay(sel())];
+}
+// строка под именем: иконка и название игры или программы, как в Discord
+const PAD_ICON = '<svg class="ic act-ic" viewBox="0 0 24 24"><path d="M17,6H7A5,5,0,0,0,2.1,10L1,15.8A3.5,3.5,0,0,0,7.3,18l1.2-2h7l1.2,2A3.5,3.5,0,0,0,23,15.800L21.9,10A5,5,0,0,0,17,6ZM10,12H8.5v1.5H7V12H5.500V10.5H7V9H8.5v1.5H10Zm5.5,1.5a1.2,1.2,0,1,1,1.2-1.2A1.2,1.2,0,0,1,15.5,13.5ZM18,11.2A1.2,1.2,0,1,1,19.2,10,1.2,1.2,0,0,1,18,11.2Z"/></svg>';
+function activityOf(p) {
+  const a = p?.online ? p.activity : null;
+  return a?.name && (a.kind === "game" || a.kind === "app") ? a : null;
+}
+function activityHTML(a) {
+  const icon = safeImg(a.icon);
+  return `${icon ? `<img class="act-ic" src="${esc(icon)}" alt="" />` : a.kind === "game" ? PAD_ICON : ""}<span class="act-name" data-no-i18n>${esc(a.name)}</span>`;
+}
+function contactStatusHTML(p) {
+  if (!p.online) return `<small><span style="color:#666">●</span> <span>не в сети</span></small>`;
+  const a = activityOf(p), busy = p.state && p.state !== "idle";
+  const what = a ? activityHTML(a)
+    : busy && p.detail ? `<span data-no-i18n>${esc(p.detail)}</span>`
+    : "<span>в сети</span>";
+  const title = [a?.name, busy ? p.detail : ""].filter(Boolean).join(" · ");
+  return `<small title="${esc(title)}"><span style="color:#3ddc84">●</span>${busy ? stateBadge(p.state) : ""} ${what}</small>`;
 }
 function renderContacts() {
   if (deferUi(renderContacts)) return;
@@ -687,7 +708,7 @@ function renderContacts() {
     d.className = "contact" + (p.ip === selectedIp ? " active" : "");
     const typingLabelText = labels.get(p.ip);
     setUiAvatar(d.querySelector(".ava"), avaHTML(p, "sm"));
-    setUiHtml(d.querySelector(".meta"), `<b><span class="nm">${esc(dispName(p))}</span>${typingLabelText ? `<span class="typing-badge" style="margin-left:6px;font-size:11px;color:#3ddc84;">${esc(typingLabelText)}</span>` : ""}${p.trusted ? '<svg class="ic" viewBox="0 0 24 24" style="color:#f5c518"><path d="M12,2l3.09,6.26L22,9.27l-5,4.87,1.18,6.88L12,17.77l-6.18,3.25L7,14.14,2,9.27l6.91-1.01Z"/></svg>' : ""}</b><small>${p.online ? `<span style="color:#3ddc84">●</span> ${p.ping_ms ?? "?"} мс · ${esc(showAddr(liveAddr(p)))}` : `<span style="color:#666">●</span> ${esc(showAddr(liveAddr(p)))}`}${stateBadge(p.state)}${(p.state && p.state !== "idle" && p.detail) ? ` · ${esc(p.detail)}` : ""}</small>`);
+    setUiHtml(d.querySelector(".meta"), `<b><span class="nm">${esc(dispName(p))}</span>${typingLabelText ? `<span class="typing-badge" style="margin-left:6px;font-size:11px;color:#3ddc84;">${esc(typingLabelText)}</span>` : ""}${p.trusted ? '<svg class="ic" viewBox="0 0 24 24" style="color:#f5c518"><path d="M12,2l3.09,6.26L22,9.27l-5,4.87,1.18,6.88L12,17.77l-6.18,3.25L7,14.14,2,9.27l6.91-1.01Z"/></svg>' : ""}</b>${contactStatusHTML(p)}`);
     const badge = d.querySelector(".unread");
     const count = String(unread[p.ip] || "");
     if (badge.textContent !== count) badge.textContent = count;
@@ -768,7 +789,7 @@ function renderPeerCard() {
   $("#rc-trust").title = "Доверенный";
   $("#rc-trust").onclick = toggleTrustSel;
   const p = sel();
-  if (!p) { $("#rc-nick").textContent = "—"; $("#rc-sub").textContent = "Выбери контакт слева"; $("#rc-ping").textContent = "—"; setUiAvatar($("#rc-avatar"), '<span id="rc-avatar" class="ava lg"><span>?</span></span>'); return; } // сброс аватарки/счётчика от прежней группы
+  if (!p) { $("#rc-nick").textContent = "—"; $("#rc-sub").textContent = "Выбери контакт слева"; $("#rc-ping").textContent = "—"; $("#rc-activity").classList.add("hidden"); setUiAvatar($("#rc-avatar"), '<span id="rc-avatar" class="ava lg"><span>?</span></span>'); return; } // сброс аватарки/счётчика от прежней группы
   $("#rc-nick").textContent = dispName(p);
   // все адреса этого компьютера: LAN, Radmin, через сервер
   const addrs = peerAddrs(p).map(showAddr).join(", ");
@@ -777,6 +798,9 @@ function renderPeerCard() {
   $("#rc-ping").innerHTML = p.online
     ? `<span style="color:#3ddc84">●</span> в сети · ${liveAddr(p).startsWith("sd-") ? "через сервер" : "напрямую"} · ${p.ping_ms ?? "?"} мс`
     : `<span style="color:#666">●</span> не в сети${p.last_seen ? ` · был в ${esc(String(p.last_seen).slice(0, 5))}` : ""}`;
+  const act = activityOf(p);
+  $("#rc-activity").classList.toggle("hidden", !act);
+  setUiHtml($("#rc-activity"), act ? `${act.kind === "game" ? "<span>Играет в</span> " : ""}${activityHTML(act)}` : "");
   $("#rc-ping").title = p.online ? "" : (srvDown()
     ? "Сервер сейчас недоступен — друг не отвечает и напрямую (LAN, Radmin)"
     : "Друг не отвечает ни по одному адресу: SafeDrop у него закрыт или нет сети");
@@ -6257,14 +6281,22 @@ function myPresenceDetail() {
   if (Object.keys(myShares).length) return "показывает экран";
   return "";
 }
-setInterval(() => {
+let myActivity = { kind: "", name: "", icon: "" }; // во что играю — присылает Rust (activity.rs)
+function sendPresence() {
   if (isDemo || !peers.length) return;
-  const st = myPresence(), detail = myPresenceDetail();
+  const payload = { kind: "presence", state: myPresence(), detail: myPresenceDetail() };
+  // телефон не знает, во что играют на ПК, — поле не шлёт, чтобы не стереть статус ПК
+  if (!isPhoneUi()) payload.activity = myActivity;
   for (const p of peers) {
     if (!p.online) continue;
-    invoke("sig_send", { peerIp: p.ip, payload: { kind: "presence", state: st, detail } }).catch(() => {});
+    invoke("sig_send", { peerIp: p.ip, payload }).catch(() => {});
   }
-}, 15000);
+}
+setInterval(sendPresence, 15000);
+if (!isDemo) {
+  listen("safedrop-activity", (e) => { myActivity = e.payload || { kind: "", name: "", icon: "" }; sendPresence(); });
+  invoke("get_activity").then((a) => { if (a?.name) myActivity = a; }).catch(() => {});
+}
 // перезагрузка страницы = смерть звонка/показа: тормозим её во время голоса
 window.addEventListener("beforeunload", (e) => {
   if (inVoice() || Object.keys(myShares).length || voiceStarting || voiceRecorder?.state === "recording") { e.preventDefault(); e.returnValue = ""; }
@@ -6704,6 +6736,11 @@ $("#btn-scan-now").onclick = async () => {
   if (receipts) receipts.onchange = () => {
     settings.read_receipts = receipts.checked;
     if (receipts.checked) { lastReadSent = ""; markDirectChatRead(); }
+    invoke("save_settings", { settings }).catch((e) => toast("" + e, true));
+  };
+  const activity = $("#set-share-activity");
+  if (activity) activity.onchange = () => {
+    settings.share_activity = activity.value;
     invoke("save_settings", { settings }).catch((e) => toast("" + e, true));
   };
   const audioStyle = $("#set-audio-player-style");

@@ -137,18 +137,18 @@ function demoAudioUrl(path) {
 
 // демо-контакты и переписка: чтобы вёрстку (и скриншоты для README) было видно
 // не на пустом окне. Только браузерный демо-режим, в приложении не используется.
-function demoPeer(ip, name, nickname, online, state = "idle", ping = 18) {
+function demoPeer(ip, name, nickname, online, state = "idle", ping = 18, activity = { kind: "", name: "", icon: "" }) {
   return {
     ip, name, nickname, avatar: "", custom_avatar: "", trusted: true,
     supports_file_confirm: true, supports_chat_ack: true, supports_watch: true, version: "0.3.25",
     online, ping_ms: online ? ping : null, last_seen: online ? L("сейчас", "now") : L("вчера", "yesterday"),
-    phash: "", state, detail: "", ips: [ip],
+    phash: "", state, detail: "", ips: [ip], activity,
   };
 }
 function demoPeers() {
   return [
-    demoPeer("26.0.0.2", L("Лёша", "Alex"), L("Alex", ""), true, "idle", 12),
-    demoPeer("26.0.0.3", L("Маша", "Masha"), L("Masha", ""), true, "incall", 24),
+    demoPeer("26.0.0.2", L("Лёша", "Alex"), L("Alex", ""), true, "idle", 12, { kind: "game", name: "Counter-Strike 2", icon: "" }),
+    demoPeer("26.0.0.3", L("Маша", "Masha"), L("Masha", ""), true, "incall", 24, { kind: "app", name: "Blender", icon: "" }),
     demoPeer("26.0.0.4", L("Рабочий ПК", "Work PC"), "", false),
   ];
 }

@@ -380,6 +380,7 @@ fn absorb(p: &mut Peer, o: Peer) {
         if o.online {
             p.state = o.state.clone();
             p.detail = o.detail.clone();
+            p.activity = o.activity.clone();
         }
     }
     p.trusted |= o.trusted;
@@ -524,7 +525,7 @@ mod tests {
             custom_avatar: String::new(), trusted: false, supports_file_confirm: false,
             supports_chat_ack: false, supports_watch: false, version: String::new(), online: false,
             ping_ms: None, last_seen: None, phash: String::new(), state: "idle".into(),
-            detail: String::new(), ips: vec![ip.into()],
+            detail: String::new(), activity: Default::default(), ips: vec![ip.into()],
         }
     }
 
