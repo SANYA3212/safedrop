@@ -46,7 +46,7 @@ For direct connections Windows has to let SafeDrop through the firewall. The eas
 ## How to use it
 
 - Click a contact to open the chat. To send a file, click the paperclip or just drag the file onto the window. Received files go to `Downloads\LoadDrop`.
-- Hold the microphone button next to the message box to record a voice message.
+- Click the microphone button next to the message box to record a voice message.
 - Press **Call** in the chat header to call. During a call you can turn on the camera, share your screen with sound, open the chat next to the call, watch a YouTube video together or browse a site together.
 - To make a group, press the button next to Groups. Anyone in the group can start a call, and the others can join it later with **Join call**.
 - In Explorer you can right-click a file and choose **Send to SafeDrop**.
@@ -54,15 +54,78 @@ For direct connections Windows has to let SafeDrop through the firewall. The eas
 
 ## What it can do
 
-**Files.** Any size, whole folders, resume after a dropped connection, a checksum on every file. Files from trusted contacts can be accepted automatically up to a size you choose.
+SafeDrop is a free peer-to-peer file transfer, chat and calling app for Windows. Here is everything it does.
 
-**Chat.** Direct and group chats, pictures, videos, voice messages, replies, edits, reactions, forwarding, pinned messages, search, read receipts. If someone is offline, the message waits and reaches them when they're back.
+### Files
 
-**Calls.** One on one and in groups, camera, screen sharing with sound, picture in picture. Noise suppression (RNNoise), separate volume for each person, push to talk.
+- Send files of any size, several at once, or a whole folder (it arrives as a ZIP).
+- Drag and drop, the paperclip button, or **Send to SafeDrop** in the Explorer right-click menu.
+- A broken transfer continues from where it stopped.
+- Every file is checked with SHA-256 after it arrives.
+- The receiver is asked first. Files from trusted contacts can be accepted automatically, up to a size you set.
+- You choose the folder for received files. There is a list of transfers with speed and progress.
 
-**Watching together.** A YouTube player inside the call that stays in sync for everyone. Anyone can pause, seek or change the video. There's also a shared browser for any other site.
+### Chat
 
-**Looks.** Background color, gradient, picture or video, panel transparency, accent color, corner radius, font and your own CSS. Themes can be exported and imported.
+- Direct and group chats.
+- Pictures (up to 10 in one message), videos and audio files that play right in the chat.
+- Voice messages up to two minutes. You can listen before sending and play them at 1.5x or 2x.
+- Replies, editing, forwarding, emoji reactions.
+- Delete a message only for yourself or for everyone.
+- Pin up to 5 messages in a chat.
+- Search in one chat or in all of them.
+- Delivered and read marks, "typing" status. Read marks and typing can be turned off.
+- YouTube links open in a small player inside the chat.
+- If someone is offline, the message waits and is delivered when they come back.
+
+### Groups
+
+- Create a group, give it a name and a picture, add and remove people.
+- Group calls. Everyone in the group sees that a call is on and can join it later.
+
+### Calls and screen sharing
+
+- Voice and video calls, one on one and in groups.
+- Screen sharing with sound in 720p, 1080p or 1080p at 60 fps. Several people can share at the same time.
+- Picture in picture, full screen, and a chat panel next to the call.
+- Noise suppression with RNNoise, which runs on your computer, or the one built into WebRTC. Echo cancellation and automatic volume.
+- Separate volume and mute for each person.
+- Push to talk with any key you like.
+- Microphone, speaker and camera selection, microphone test.
+- Call history with missed calls.
+- Your own ringtone and other call sounds.
+
+### Watching and browsing together
+
+- Watch YouTube in sync during a call. Anyone can pause, seek or change the video.
+- A shared playlist, repeat, a mini player and background playback.
+- Chat on top of the video. The video gets quieter while someone is talking.
+- A shared browser for other sites: pages, scrolling and video playback stay in sync, and you see each other's cursors.
+
+### Contacts and connection
+
+- Finds friends on the local network and in Radmin VPN, or you add them by IP address.
+- Works directly between computers or through your own SafeDrop Server on Linux. It switches between the two by itself.
+- Your own nickname and picture. You can also rename a contact just for yourself.
+- One account on the computer and an Android phone. The phone is connected with a QR code. The phone app is a beta and lives in the [`android-beta`](https://github.com/SANYA3212/safedrop/tree/android-beta) branch.
+- Network diagnostics and a button that opens the firewall ports.
+
+### Security
+
+- TLS 1.3 for messages and files, DTLS-SRTP for calls.
+- Each device has its own key, and SafeDrop remembers the keys of your friends.
+- A safety code you can compare with a friend.
+- Signed updates.
+- No account, no phone number, no email.
+
+### Looks and system
+
+- Background with a color, gradient, picture or video. Panel transparency and blur, colors, corner radius, fonts, your own CSS.
+- Export and import of themes.
+- Separate settings for how the call screen looks.
+- English and Russian interface.
+- Windows notifications, start with Windows, minimize to tray.
+- Updates from GitHub in one click. You can also send the new installer to friends through SafeDrop.
 
 <table>
 <tr><td><img src="docs/screenshots/call.png" alt="Call" /></td><td><img src="docs/screenshots/call-chat.png" alt="Call with the chat next to it" /></td></tr>
@@ -126,7 +189,7 @@ SafeDrop соединяет твой компьютер с компьютера�
 ## Как пользоваться
 
 - Нажми на контакт, откроется чат. Чтобы отправить файл, нажми скрепку или просто перетащи файл в окно. Полученные файлы лежат в `Загрузки\LoadDrop`.
-- Голосовое: зажми кнопку микрофона рядом с полем ввода.
+- Голосовое: нажми кнопку микрофона рядом с полем ввода.
 - Позвонить: кнопка **Позвонить** в шапке чата. В звонке можно включить камеру, показать экран со звуком, открыть чат рядом со звонком, смотреть YouTube вместе или листать сайт вместе.
 - Группа создаётся кнопкой рядом с «Группы». Звонок в группе может начать любой, остальные заходят позже кнопкой **Войти в звонок**.
 - В Проводнике можно нажать на файл правой кнопкой и выбрать **Отправить в SafeDrop**.
@@ -134,15 +197,78 @@ SafeDrop соединяет твой компьютер с компьютера�
 
 ## Что умеет
 
-**Файлы.** Любого размера, папки целиком, докачка после обрыва, проверка контрольной суммы. От доверенных контактов файлы можно принимать автоматически, до размера, который ты укажешь.
+SafeDrop это бесплатная программа для Windows: передача файлов напрямую между компьютерами, чат и звонки. Вот всё, что в ней есть.
 
-**Чат.** Личные и групповые чаты, картинки, видео, голосовые, ответы, правка, реакции, пересылка, закреплённые сообщения, поиск, отметки о прочтении. Если человек не в сети, сообщение дождётся его и придёт, когда он появится.
+### Файлы
 
-**Звонки.** Вдвоём и группой, камера, показ экрана со звуком, мини-окно. Шумодав RNNoise, громкость для каждого отдельно, push-to-talk.
+- Отправка файлов любого размера, нескольких сразу или целой папки (она приходит архивом ZIP).
+- Перетаскивание в окно, кнопка со скрепкой или пункт **Отправить в SafeDrop** в меню Проводника по правой кнопке.
+- Если связь оборвалась, передача продолжится с того же места.
+- Каждый полученный файл проверяется по SHA-256.
+- Получателя сначала спрашивают. От доверенных контактов файлы можно принимать автоматически, до размера, который ты укажешь.
+- Папку для полученных файлов выбираешь сам. Есть список передач со скоростью и прогрессом.
 
-**Смотреть вместе.** Плеер YouTube прямо в звонке, у всех синхронно. Ставить на паузу, перематывать и менять видео может любой. Для остальных сайтов есть общий браузер.
+### Чат
 
-**Оформление.** Фон цветом, градиентом, картинкой или видео, прозрачность панелей, цвет акцента, скругления, шрифт и свой CSS. Темы можно сохранять и загружать.
+- Личные и групповые чаты.
+- Картинки (до 10 в одном сообщении), видео и аудиофайлы, которые играют прямо в чате.
+- Голосовые до двух минут. Перед отправкой можно прослушать, а слушать на скорости 1.5x и 2x.
+- Ответы, правка, пересылка, реакции.
+- Удаление сообщения только у себя или у всех.
+- До 5 закреплённых сообщений в чате.
+- Поиск по одному чату или по всем сразу.
+- Отметки «доставлено» и «прочитано», статус «печатает». Отметки о прочтении и «печатает» можно выключить.
+- Ссылки на YouTube открываются в маленьком плеере прямо в чате.
+- Если человек не в сети, сообщение подождёт и придёт, когда он появится.
+
+### Группы
+
+- Создание группы, название и картинка, добавление и удаление участников.
+- Групповые звонки. Вся группа видит, что идёт звонок, и может зайти позже.
+
+### Звонки и показ экрана
+
+- Звонки голосом и с видео, вдвоём и группой.
+- Показ экрана со звуком в 720p, 1080p или 1080p 60 кадров. Показывать могут несколько человек сразу.
+- Картинка в картинке, полный экран и чат рядом со звонком.
+- Шумодав RNNoise, который работает на твоём компьютере, или встроенный в WebRTC. Подавление эха и выравнивание громкости.
+- Громкость и отключение звука для каждого участника отдельно.
+- Push-to-talk на любую клавишу.
+- Выбор микрофона, динамиков и камеры, проверка микрофона.
+- История звонков, в том числе пропущенных.
+- Свой рингтон и другие звуки звонка.
+
+### Смотреть и листать вместе
+
+- Совместный просмотр YouTube во время звонка. Ставить на паузу, перематывать и менять видео может любой.
+- Общий плейлист, повтор, мини-плеер и игра в фоне.
+- Чат поверх видео. Когда кто-то говорит, видео становится тише.
+- Общий браузер для остальных сайтов: страницы, прокрутка и видео совпадают у всех, видны курсоры друг друга.
+
+### Контакты и связь
+
+- Находит друзей в локальной сети и в Radmin VPN, можно добавить и по IP.
+- Работает напрямую между компьютерами или через свой SafeDrop Server на Linux. Переключается между ними сам.
+- Свой ник и аватарка. Контакт можно переименовать только у себя.
+- Один аккаунт на компьютере и телефоне с Android. Телефон подключается по QR-коду. Приложение для телефона пока в бете, оно в ветке [`android-beta`](https://github.com/SANYA3212/safedrop/tree/android-beta).
+- Диагностика сети и кнопка, которая открывает порты в брандмауэре.
+
+### Защита
+
+- TLS 1.3 для сообщений и файлов, DTLS-SRTP для звонков.
+- У каждого устройства свой ключ, ключи друзей SafeDrop запоминает.
+- Код безопасности, который можно сверить с другом.
+- Подписанные обновления.
+- Без регистрации, номера телефона и почты.
+
+### Оформление и система
+
+- Фон цветом, градиентом, картинкой или видео. Прозрачность и размытие панелей, цвета, скругления, шрифты, свой CSS.
+- Сохранение и загрузка тем.
+- Отдельные настройки вида экрана звонка.
+- Интерфейс на английском и русском.
+- Уведомления Windows, автозапуск, сворачивание в трей.
+- Обновление с GitHub в один клик. Новый установщик можно и разослать друзьям через SafeDrop.
 
 ## Безопасность
 
