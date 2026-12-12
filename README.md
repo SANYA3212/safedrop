@@ -43,13 +43,49 @@ There is no auto-update on the phone yet: install a new APK over the old one, yo
 
 ## What it can do
 
-- **Chats** — direct and group, pictures, videos, files, voice messages (hold the mic, slide up to lock, slide left to cancel), replies, edits, reactions.
-- **One account on the computer and the phone.** Messages, files and calls come to both. A call rings on both; answer on one and the other stops. History, edits, deletions, reactions, read marks, groups and the profile stay the same on both, and a device that was off catches up.
-- **Calls** — voice and video, switching between the front and back camera, screen sharing from the phone.
-- **Calls when the app is closed.** After signing in, a small «SafeDrop is connected» notification keeps a light connection to the server. A call rings full-screen even when the app is swiped away or the phone is locked; **Answer** opens SafeDrop and connects the call. Over the lock screen only the call is shown — your chats open only after unlocking.
-- **Looks** — the same themes as on Windows: background, colors, transparency.
+SafeDrop for Android is a free messenger with file transfer and calls that works through your own server. Here is everything the phone app does.
 
-Not on the phone: direct connections (LAN, Radmin VPN), watching YouTube together and the shared browser.
+### Chats
+
+- Direct and group chats, search for a chat and inside messages.
+- Pictures, videos and audio that play right in the chat.
+- Voice messages: hold the mic to record, slide up to lock, slide left to cancel. Playback at 1.5x and 2x.
+- Replies, editing, forwarding, emoji reactions, pinned messages.
+- Delete a message only for yourself or for everyone.
+- Delivered and read marks, "typing" status.
+- If someone is offline, the message waits and is delivered when they come back.
+
+### Files
+
+- Send photos and videos from the gallery or any other file.
+- Received files go to `Downloads/SafeDrop` and open with a tap.
+- A broken transfer continues from where it stopped, and every file is checked with SHA-256.
+
+### Calls
+
+- Voice and video calls, one on one and in groups.
+- Switching between the front and back camera.
+- Screen sharing from the phone.
+- A call rings full screen even when the app is swiped away or the phone is locked. **Answer** opens SafeDrop and connects the call.
+- Over the lock screen only the call is shown. Your chats open only after unlocking.
+
+A small "SafeDrop is connected" notification stays on after you sign in. It keeps a light connection to the server so calls and messages can reach the phone.
+
+### One account on the computer and the phone
+
+- Sign in with a QR code or a one-time code from the computer.
+- Messages, files and calls come to both. Answer a call on one and the other stops ringing.
+- History, edits, deletions, reactions, read marks, groups and the profile stay the same on both. A device that was off catches up.
+- The phone can also have its own account, without a computer.
+
+### Looks
+
+- The same themes as on Windows: background, colors, transparency.
+- English and Russian interface.
+
+### Not on the phone
+
+Direct connections (LAN, Radmin VPN), watching YouTube together and the shared browser. Those are in the [Windows version](https://github.com/SANYA3212/safedrop/tree/master).
 
 ## Making calls reach a closed phone
 
@@ -113,13 +149,49 @@ The APK lands in `src-tauri/gen/android/app/build/outputs/apk/`. The Android pro
 
 ## Что умеет
 
-- **Чаты** — личные и групповые, картинки, видео, файлы, голосовые (держи микрофон, вверх — закрепить запись, влево — отменить), ответы, правка, реакции.
-- **Один аккаунт на компьютере и телефоне.** Сообщения, файлы и звонки приходят на оба. Звонок звенит на обоих, ответил на одном — на другом замолкает. История, правки, удаления, реакции, прочитанное, группы и профиль совпадают, а выключенное устройство потом догоняет.
-- **Звонки** — голосом и с видео, переключение фронтальной и основной камеры, показ экрана с телефона.
-- **Звонки, когда приложение закрыто.** После входа маленькое уведомление «SafeDrop на связи» держит лёгкое соединение с сервером. Звонок звонит на весь экран, даже если SafeDrop смахнули или телефон заблокирован; **Ответить** открывает SafeDrop и соединяет звонок. Поверх экрана блокировки виден только звонок — переписка открывается только после разблокировки.
-- **Оформление** — те же темы, что на Windows: фон, цвета, прозрачность.
+SafeDrop для Android это бесплатный мессенджер с передачей файлов и звонками, который работает через твой собственный сервер. Вот всё, что есть в приложении для телефона.
 
-Чего на телефоне нет: прямой связи (LAN, Radmin VPN), совместного просмотра YouTube и общего браузера.
+### Чаты
+
+- Личные и групповые чаты, поиск чата и поиск по сообщениям.
+- Картинки, видео и аудио, которые играют прямо в чате.
+- Голосовые: держи микрофон, чтобы записать, вверх закрепляет запись, влево отменяет. Слушать можно на скорости 1.5x и 2x.
+- Ответы, правка, пересылка, реакции, закреплённые сообщения.
+- Удаление сообщения только у себя или у всех.
+- Отметки «доставлено» и «прочитано», статус «печатает».
+- Если человек не в сети, сообщение подождёт и придёт, когда он появится.
+
+### Файлы
+
+- Отправка фото и видео из галереи и любых других файлов.
+- Полученные файлы лежат в `Загрузки/SafeDrop` и открываются нажатием.
+- Если связь оборвалась, передача продолжится с того же места. Каждый файл проверяется по SHA-256.
+
+### Звонки
+
+- Звонки голосом и с видео, вдвоём и группой.
+- Переключение между фронтальной и основной камерой.
+- Показ экрана с телефона.
+- Звонок звонит на весь экран, даже если SafeDrop смахнули или телефон заблокирован. **Ответить** открывает SafeDrop и соединяет звонок.
+- Поверх экрана блокировки виден только звонок. Переписка открывается только после разблокировки.
+
+После входа остаётся маленькое уведомление «SafeDrop на связи». Оно держит лёгкое соединение с сервером, чтобы звонки и сообщения доходили до телефона.
+
+### Один аккаунт на компьютере и телефоне
+
+- Вход по QR-коду или одноразовому коду с компьютера.
+- Сообщения, файлы и звонки приходят на оба устройства. Ответил на одном, на другом звонок замолкает.
+- История, правки, удаления, реакции, прочитанное, группы и профиль совпадают. Выключенное устройство потом догоняет.
+- Можно завести на телефоне и свой аккаунт, без компьютера.
+
+### Оформление
+
+- Те же темы, что на Windows: фон, цвета, прозрачность.
+- Интерфейс на английском и русском.
+
+### Чего на телефоне нет
+
+Прямой связи (LAN, Radmin VPN), совместного просмотра YouTube и общего браузера. Это есть в [версии для Windows](https://github.com/SANYA3212/safedrop/tree/master).
 
 ## Чтобы звонок доходил до закрытого телефона
 
