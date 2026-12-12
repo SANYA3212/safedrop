@@ -6285,11 +6285,13 @@ let myActivity = { kind: "", name: "", icon: "" }; // во что играю —
 function sendPresence() {
   if (isDemo || !peers.length) return;
   const payload = { kind: "presence", state: myPresence(), detail: myPresenceDetail() };
-  // телефон не знает, во что играют на ПК, — поле не шлёт, чтобы не стереть статус ПК
-  if (!isPhoneUi()) payload.activity = myActivity;
   for (const p of peers) {
     if (!p.online) continue;
-    invoke("sig_send", { peerIp: p.ip, payload }).catch(() => {});
+    // игра и программа — только доверенным (звёздочка): с сервера в контакты
+    // попадают и незнакомые. Телефон не знает, во что играют на ПК, — поле не
+    // шлёт, чтобы не стереть статус ПК
+    const body = isPhoneUi() ? payload : { ...payload, activity: p.trusted ? myActivity : { kind: "", name: "", icon: "" } };
+    invoke("sig_send", { peerIp: p.ip, payload: body }).catch(() => {});
   }
 }
 setInterval(sendPresence, 15000);

@@ -8,7 +8,7 @@ export const EN = {
 "Игры и программы": "Games and apps",
 "Только игры": "Games only",
 "Ничего": "Nothing",
-"Друзья видят под твоим именем, во что ты играешь или какая программа открыта. Уходят только название и иконка, без заголовков окон и файлов.": "Friends see the game you're playing or the app you have open under your name. Only its name and icon are sent, never window titles or files.",
+"Друзья видят под твоим именем, во что ты играешь или какая программа открыта. Статус уходит только доверенным контактам (со звёздочкой): название и иконка, без заголовков окон и файлов.": "Friends see the game you're playing or the app you have open under your name. It is sent only to trusted contacts (with a star): just the name and icon, never window titles or files.",
 ") — см. «Звук» в «Звонки и звук».": ") — see «Sound» in «Calls and sound».",
 ") — там всё работает по-настоящему.": ") — everything works for real there.",
 "+ Добавить ссылку": "+ Add a link",
