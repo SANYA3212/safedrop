@@ -6312,7 +6312,7 @@ function sendPresence() {
     // игра — только доверенным (звёздочка): с сервера в контакты
     // попадают и незнакомые. Телефон не знает, во что играют на ПК, — поле не
     // шлёт, чтобы не стереть статус ПК
-    const body = isPhoneUi() ? payload : { ...payload, activity: p.trusted ? game : { kind: "", name: "", icon: "" } };
+    const body = document.documentElement.classList.contains("mobile") ? payload : { ...payload, activity: p.trusted ? game : { kind: "", name: "", icon: "" } };
     invoke("sig_send", { peerIp: p.ip, payload: body }).catch(() => {});
   }
 }
