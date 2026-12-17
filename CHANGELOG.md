@@ -6,11 +6,18 @@
 
 ## [Не выпущено]
 
+## [0.3.50] — 2026-12-17
+
 ### Исправлено
 - В 0.3.49 статус «во что играю» не уходил друзьям, а внизу время от времени всплывала ошибка «isPhoneUi is not defined». Из-за неё же каждые 15 секунд не отправлялся и обычный статус («в звонке», «показывает экран»).
 
 ### Изменено
 - Код сервера разложен по файлам поменьше: запуск, настройки, ключи и TLS, список подключённых, соединения, ограничения, тесты. Раньше почти всё было в одном файле на 1300 строк. Сервер работает так же, обновлять его не обязательно.
+
+### English
+- Friends can now see what game you are playing. In 0.3.49 the status was never sent, and the error "isPhoneUi is not defined" kept popping up.
+- "In a call" and "sharing the screen" reach your friends again. The same error was blocking them.
+- The server code is split into smaller files. The server works the same, so there is no need to update it.
 
 ## [0.3.49] — 2026-12-12
 
