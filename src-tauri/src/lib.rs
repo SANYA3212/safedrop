@@ -318,6 +318,36 @@ async fn fullscreen_app_running() -> bool {
     fullscreen_busy()
 }
 
+/// Окно свёрнуто или в трее и нет звонка — попросить WebView2 тратить меньше
+/// памяти (MemoryUsageTargetLevel = Low, как советует Microsoft для неактивных
+/// окон): скрипты и сеть продолжают работать, движок сбрасывает кэши. Вернулись
+/// в окно — Normal. Старый WebView2 без этой функции — ничего не делаем.
+#[tauri::command]
+async fn set_memory_low(app: tauri::AppHandle, low: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Some(w) = app.get_webview_window("main") {
+        w.with_webview(move |wv| {
+            use webview2_com::Microsoft::Web::WebView2::Win32::{
+                ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+            };
+            use windows::core::Interface;
+            let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+            // SAFETY: вызов на потоке окна (with_webview), объект WebView2 живой
+            unsafe {
+                if let Ok(core) = wv.controller().CoreWebView2() {
+                    if let Ok(v19) = core.cast::<ICoreWebView2_19>() {
+                        let _ = v19.SetMemoryUsageTargetLevel(level);
+                    }
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(windows))]
+    let _ = (app, low);
+    Ok(())
+}
+
 async fn refresh_live(app: &tauri::AppHandle, state: &tauri::State<'_, AppState>) -> Vec<Peer> {
     refresh_live_mode(app, state, true).await
 }
@@ -3321,7 +3351,7 @@ pub fn run() {
             pick_files, pick_image, pick_bg_media, pick_folder, pick_audio, read_image_dataurl,
             clear_peers, scan_debug, factory_reset, open_firewall, set_ctx_menu, refresh_ctx_menu, get_pending_send,
             fix_mic_blocked, take_mic_reset_flag, clear_cache, open_mic_settings,
-            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, activity::get_activity, ghupdate::check_github_update, ghupdate::download_github_update,
+            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, set_memory_low, activity::get_activity, ghupdate::check_github_update, ghupdate::download_github_update,
             server_status, server_configure, server_trust_key, server_ice,
             pair_start, pair_cancel, pair_join,
             // браузер «вместе» — только на компьютере
