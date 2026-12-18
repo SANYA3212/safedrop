@@ -1,12 +1,37 @@
 // Английский перевод интерфейса SafeDrop: русская фраза -> английская.
 // Собирается из списка русских строк интерфейса; шаблоны с {0}… — подстановки.
 export const EN = {
+"идёт звонок": "call in progress",
+"Идёт звонок в группе": "Call in progress in",
+"звонок": "call",
+"завершён": "ended",
+"пропущенный": "missed",
+"отклонён": "declined",
+"нет ответа": "no answer",
+"идёт сейчас": "in progress",
+"звонит…": "ringing…",
+"Пропущенный звонок": "Missed call",
+"Звонок отклонён": "Call declined",
+"Нет ответа": "No answer",
+"начал звонок": "started the call",
+"не отвечает": "isn't answering",
+"не взял трубку": "didn't pick up",
+"больше не в звонке": "left the call",
+"Никто не ответил": "Nobody answered",
+"Копировать картинку": "Copy picture",
+"Сохранить картинку…": "Save picture…",
+"Сохранить…": "Save…",
+"Картинка сохранена": "Picture saved",
+"Не удалось сохранить:": "Couldn't save:",
+"Обучение": "Tour",
+"Пройти обучение": "Take the tour",
+"Короткая экскурсия: как добавить друга, написать, позвонить и отправить файл.": "A short tour: how to add a friend, write, call and send a file.",
 "ч": "h",
 "мин": "min",
 "Показывать друзьям, во что я играю": "Show friends what I'm playing",
 "Название и иконка игры видны под твоим именем. Только доверенным контактам (со звёздочкой).": "The game's name and icon appear under your name. Only for trusted contacts (with a star).",
 "Играет в": "Playing",
-"Статус": "Status",
+"Статус": "Status",
 ") — см. «Звук» в «Звонки и звук».": ") — see «Sound» in «Calls and sound».",
 ") — там всё работает по-настоящему.": ") — everything works for real there.",
 "+ Добавить ссылку": "+ Add a link",

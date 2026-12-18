@@ -623,8 +623,14 @@ pub struct CallRecord {
     pub started_at: i64,
     pub duration_secs: u64,
     pub direction: String, // incoming | outgoing
-    pub status: String, // completed | missed
+    pub status: String, // completed | missed | declined | unanswered
     pub peer: String,
+    /// ключ чата, где показать запись: адрес контакта или g:<группа>
+    #[serde(default)]
+    pub chat: String,
+    /// кто начал групповой звонок (ник)
+    #[serde(default)]
+    pub starter: String,
     #[serde(default)]
     pub participants: Vec<String>,
     #[serde(default)]

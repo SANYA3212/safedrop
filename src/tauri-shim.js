@@ -59,7 +59,9 @@ export async function invoke(cmd, args = {}) {
     case "get_chat": return demoChat(args.peerIp);
     case "send_chat": throw "демо-режим: запусти приложение";
     case "chat_edit": case "chat_react": case "chat_typing": return;
-    case "get_groups": return [];
+    case "get_groups": return DEMO_GROUP ? [{ id: "demo", name: L("Команда", "Squad"), avatar: "", members: ["26.0.0.2", "26.0.0.3", "26.0.0.4"] }] : [];
+    case "get_call_history": return demoCalls();
+    case "save_chat_image": throw "демо-режим: запусти приложение";
     case "create_group": case "send_group_chat": throw "демо-режим: запусти приложение";
     case "rename_group": case "delete_group": case "leave_group": case "group_add_member": case "group_remove_member": return;
     case "sig_send": return;
@@ -145,6 +147,13 @@ function demoPeer(ip, name, nickname, online, state = "idle", ping = 18, activit
     online, ping_ms: online ? ping : null, last_seen: online ? L("сейчас", "now") : L("вчера", "yesterday"),
     phash: "", state, detail: "", ips: [ip], activity,
   };
+}
+// index.html?demo-group — группа, в которую можно зайти
+const DEMO_GROUP = /[?&]demo-group/.test(location.search);
+function demoCalls() {
+  const ago = (min) => Date.now() - min * 60000;
+  const c = (id, min, direction, status, durationSecs = 0) => ({ id, startedAt: ago(min), durationSecs, direction, status, peer: "26.0.0.2", chat: "26.0.0.2", group: false, participants: [], starter: "" });
+  return [c("c1", 12.5, "incoming", "missed"), c("c2", 9, "outgoing", "completed", 312)];
 }
 function demoPeers() {
   return [

@@ -129,6 +129,10 @@
           <div class="card"><h3>Язык интерфейса</h3>
             <label data-set-label="Язык Language"><span data-no-i18n>Language / Язык</span><select id="set-language"><option value="en">English</option><option value="ru">Русский</option></select></label>
           </div>
+          <div class="card"><h3>Обучение</h3>
+            <div class="muted">Короткая экскурсия: как добавить друга, написать, позвонить и отправить файл.</div>
+            <button id="btn-tour" data-set-label="Пройти обучение">Пройти обучение</button>
+          </div>
         </details>
 
         <details class="set-sec" id="sec-profile">
@@ -210,7 +214,6 @@
               <label class="check" data-set-label="Push-to-talk"><input type="checkbox" id="set-ptt" /> Удерживать клавишу для разговора</label>
               <label data-set-label="Клавиша Push-to-talk"><span>Клавиша</span><button type="button" id="set-ptt-key">Пробел</button></label>
               <div class="muted">Включённый режим заглушает микрофон, пока клавиша не нажата. При потере фокуса окна микрофон заглушается.</div></div>
-            <div class="card"><h3>История звонков</h3><div id="call-history-list" class="call-history-list"></div><button id="clear-call-history">Очистить историю звонков</button></div>
             <div class="card"><h3>STUN</h3>
             <label class="check" data-set-label="STUN сервер Google"><input type="checkbox" id="set-stun" /> Использовать STUN-сервер Google</label>
             <div class="muted">STUN-сервер Google увидит ваш публичный IP; для Radmin/LAN не нужен</div>
@@ -539,7 +542,7 @@
 
 <div id="pick-modal" class="hidden overlay"><div class="modal text"><h2>Кому отправить файл?</h2><div class="muted" id="pick-file"></div><div id="pick-list"></div><div class="row center"><button id="pick-cancel">Отмена</button></div></div></div>
 
-<div id="img-modal" class="hidden overlay img-overlay"><div class="img-tools"><button id="btn-img-copy"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M16,1H4A2,2,0,0,0,2,3V17H4V3H16Z"/><path d="M19,5H8A2,2,0,0,0,6,7V21a2,2,0,0,0,2,2H19a2,2,0,0,0,2-2V7A2,2,0,0,0,19,5ZM19,21H8V7H19Z"/></svg> Копировать</button><button id="img-close" title="Закрыть (Esc)"><svg class="ic" viewBox="0 0 24 24"><path d="M13.41,12l4.29-4.29a1,1,0,0,0-1.41-1.41L12,10.59,7.71,6.29A1,1,0,0,0,6.29,7.71L10.59,12,6.29,16.29a1,1,0,0,0,1.41,1.41L12,13.41l4.29,4.29a1,1,0,0,0,1.41-1.41Z"/></svg></button></div><img id="img-full" alt="" /></div>
+<div id="img-modal" class="hidden overlay img-overlay"><div class="img-tools"><button id="btn-img-copy"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M16,1H4A2,2,0,0,0,2,3V17H4V3H16Z"/><path d="M19,5H8A2,2,0,0,0,6,7V21a2,2,0,0,0,2,2H19a2,2,0,0,0,2-2V7A2,2,0,0,0,19,5ZM19,21H8V7H19Z"/></svg> Копировать</button><button id="btn-img-save"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M11,3h2v9.200l3.300-3.300,1.400,1.400L12,16,6.300,10.300l1.400-1.400L11,12.200Z"/><path d="M4,18H20v2H4Z"/></svg> Сохранить…</button><button id="img-close" title="Закрыть (Esc)"><svg class="ic" viewBox="0 0 24 24"><path d="M13.41,12l4.29-4.29a1,1,0,0,0-1.41-1.41L12,10.59,7.71,6.29A1,1,0,0,0,6.29,7.71L10.59,12,6.29,16.29a1,1,0,0,0,1.41,1.41L12,13.41l4.29,4.29a1,1,0,0,0,1.41-1.41Z"/></svg></button></div><img id="img-full" alt="" /></div>
 
 <div id="watch-modal" class="hidden overlay stage-ov">  <div class="stage-full">
     <div class="sfull-head"><b id="watch-label">—</b><span class="live">● LIVE</span></div>

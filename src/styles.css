@@ -116,7 +116,7 @@ body:not(.details-open) #details { display: none; }
 #conv-head { display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .conv-meta { flex: 1; min-width: 0; }
 .conv-meta b { font-size: 16px; }
-.conv-meta span { display: block; font-size: 12px; color: var(--muted); }
+.conv-meta > span { display: block; font-size: 12px; color: var(--muted); }
 .conv-actions { display: flex; gap: 8px; }
 .pill-btn { border: 1px solid var(--line); background: var(--btn); color: var(--btn-text); border-radius: 99px; padding: 8px 16px; cursor: pointer; font-weight: 700; font-size: 13px; }
 .pill-btn.accent { background: var(--active-btn, linear-gradient(var(--button-gradient-angle),var(--button-gradient-from),var(--button-gradient-to))); border: 0; color: var(--active-btn-text); }
@@ -860,8 +860,41 @@ details.set-sec > .card:first-of-type { border-top: 0; }
 #pinned-strip { display:flex; align-items:center; gap:4px; padding:4px 12px; border-bottom:1px solid var(--line); background:var(--card); overflow-x:auto; }
 .pinned-item { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:left; border:0; background:transparent; color:var(--text); cursor:pointer; padding:5px; }
 .pinned-remove { border:0; background:transparent; color:var(--muted); cursor:pointer; font-size:18px; }
-.call-history-list { max-height:180px; overflow:auto; margin:6px 0; }
-.call-history-row { padding:6px 0; border-bottom:1px solid var(--line); font-size:12px; }
+/* звонки в чате */
+.callrow { display: flex; align-items: center; gap: 12px; padding: 5px 8px; border-radius: 10px; font-size: 14px; color: var(--muted); --call: #23a559; }
+.callrow.bad { --call: #f23f43; }
+.callrow:hover { background: var(--hover); }
+.callrow .call-ic { flex: none; width: 38px; display: grid; place-items: center; color: var(--call); }
+.callrow .call-ic svg { width: 18px; height: 18px; fill: currentColor; }
+.callrow.bad .call-ic svg { transform: rotate(135deg); }
+.callrow > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.callrow b { color: var(--text); }
+.callrow .call-st { color: var(--call); }
+.callrow time { margin-left: 8px; font-size: 11px; white-space: nowrap; }
+/* кто в звонке группы, пока мы не в нём */
+#call-stage.live-preview .mic-ic { display: none; }
+#call-stage.live-preview .vtile { width: var(--vtile-w, 150px); }
+.live-join { flex-basis: 100%; display: flex; justify-content: center; }
+.live-join svg { width: 17px; height: 17px; vertical-align: -3px; fill: currentColor; }
+/* обучение при первом запуске (tour.js) */
+#lang-first { z-index: 95; }
+#lang-first h2 { margin: 4px 0 0; }
+#lang-first .row { margin: 16px 0 8px; gap: 12px; }
+#tour { position: fixed; inset: 0; z-index: 85; pointer-events: none; }
+body.call-screen #tour { display: none; }
+.tour-shade { position: fixed; background: rgba(4,6,12,.66); pointer-events: auto; }
+.tour-ring { position: fixed; border-radius: 12px; box-shadow: 0 0 0 2px var(--accent), 0 0 22px var(--accent); transition: left .18s, top .18s, width .18s, height .18s; }
+.tour-ring.lock { pointer-events: auto; }
+.tour-ring.hidden, .tour-card .hidden { display: none; }
+.tour-card { position: fixed; width: 360px; max-width: calc(100vw - 24px); padding: 18px 20px 14px; border-radius: 16px; background: var(--panel2, #1b1e27); border: 1px solid var(--accent); box-shadow: 0 18px 50px rgba(0,0,0,.6); pointer-events: auto; }
+.tour-card h3 { margin: 0 0 6px; font-size: 17px; }
+.tour-card p { margin: 0 0 14px; line-height: 1.5; font-size: 14px; }
+.tour-nick { width: 100%; margin: 0 0 14px; }
+.tour-foot { display: flex; align-items: center; gap: 8px; }
+.tour-foot button { padding: 8px 14px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.tour-foot button:hover { background: var(--hover); color: var(--text); }
+.tour-foot button.primary { background: var(--accent); color: #fff; font-weight: 700; }
+.tour-count { margin-right: auto; font-size: 12px; color: var(--muted); }
 
 #pending-audio { padding: 8px 16px 0; }
 .pending-audio-row { display:flex; align-items:center; gap:8px; }

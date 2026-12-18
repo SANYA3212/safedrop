@@ -1,6 +1,7 @@
 import { invoke, listen, listenHere, isDemo, isElectron, tauriFile, bridgeInfo } from "./tauri-shim.js";
 import { uiIcon } from "./ui-icons.js";
 import { applyLanguage, t } from "./i18n.js";
+import { askLanguage, runTour } from "./tour.js";
 // Язык — до первой отрисовки: из прошлого запуска (настройки придут позже)
 let uiLang = "en";
 try { uiLang = localStorage.getItem("sd-lang") === "ru" ? "ru" : "en"; } catch {}
@@ -528,7 +529,7 @@ async function loadAll() {
   $("#set-stun").checked = !!settings.stun_enabled;
   $("#set-ptt").checked = !!settings.push_to_talk;
   $("#set-ptt-key").textContent = pttKeyLabel(settings.push_to_talk_key || "Space");
-  renderCallHistory();
+  loadCallRows();
   $("#set-autotrust").checked = settings.auto_accept_trusted;
   $("#set-limit").value = settings.auto_accept_limit_mb;
   $("#set-autostart").checked = settings.autostart;
@@ -742,6 +743,8 @@ async function selectPeer(ip) {
 }
 function renderConv() {
   if (deferUi(renderConv)) return;
+  renderLiveGroupStage();
+  syncChatCalls();
   const liveNow = curGroup() && !groupCall ? liveGroupCall(curGroup().id) : null;
   const signature = JSON.stringify([selectedDisplay(), !!currentCall, !!groupCall, liveNow?.members.length || 0]);
   if (signature === convSignature) return;
@@ -750,7 +753,7 @@ function renderConv() {
   if (g) {
     const on = g.members.filter((m) => peers.find((p) => p.ip === m)?.online);
     $("#conv-name").textContent = g.name;
-    $("#conv-sub").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length} в сети${liveNow ? ` · <span style="color:#3ddc84">${PHONE_IC} идёт звонок: ${liveNow.members.length}</span>` : ""}`;
+    $("#conv-sub").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on.length} в сети${liveNow ? ` · <span style="color:#3ddc84">${PHONE_IC} <span>идёт звонок</span>: ${liveNow.members.length}</span>` : ""}`;
     setUiAvatar($("#conv-ava"), groupAva(g, "md").replace('class="ava md', 'id="conv-ava" class="ava md'));
     $("#btn-call").innerHTML = `<svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg> ${liveNow ? "Войти в звонок" : "Группе"}`;
     $("#btn-call").classList.toggle("live-call", !!liveNow);
@@ -904,7 +907,7 @@ function renderGroups() {
     d.dataset.gid = g.id;
     const groupTypingKey = `g:${g.id}`;
     const groupTypingText = typingPeers.has(groupTypingKey) && typingPeers.get(groupTypingKey)?.size ? typingLabel(groupTypingKey) : "";
-    d.innerHTML = `${groupAva(g, "sm")}<div class="meta"><b><span class="nm">${esc(g.name)}</span>${groupTypingText ? `<span class="typing-badge" style="margin-left:6px;font-size:11px;color:#3ddc84;">${esc(groupTypingText)}</span>` : ""}</b><small><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on}${live ? ` · <span style="color:#3ddc84">${PHONE_IC} звонок: ${live.members.length}</span>` : ""}${busy ? ' · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg>' : ""}${unread[`g:${g.id}`] ? ` · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M20,2H4A2,2,0,0,0,2,4V22l4-4H20a2,2,0,0,0,2-2V4A2,2,0,0,0,20,2Z"/></svg>${unread[`g:${g.id}`]}` : ""}</small></div>`;
+    d.innerHTML = `${groupAva(g, "sm")}<div class="meta"><b><span class="nm">${esc(g.name)}</span>${groupTypingText ? `<span class="typing-badge" style="margin-left:6px;font-size:11px;color:#3ddc84;">${esc(groupTypingText)}</span>` : ""}</b><small><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on}${live ? ` · <span style="color:#3ddc84">${PHONE_IC} <span>звонок</span>: ${live.members.length}</span>` : ""}${busy ? ' · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg>' : ""}${unread[`g:${g.id}`] ? ` · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M20,2H4A2,2,0,0,0,2,4V22l4-4H20a2,2,0,0,0,2-2V4A2,2,0,0,0,20,2Z"/></svg>${unread[`g:${g.id}`]}` : ""}</small></div>`;
     d.onclick = () => selectGroup(g.id);
     box.appendChild(d);
   }
@@ -1544,8 +1547,10 @@ function renderChat({ preserveScroll = false } = {}) {
   const version = ++chatRenderVersion;
   chatLayout = null;
   const title = g ? g.name : (p ? dispName(p) : "");
+  const calls = callRowsHere(key);
+  chatCallsSignature = chatCallsSig(key);
   let hint = box.querySelector(".empty-hint");
-  if (!list.length) {
+  if (!list.length && !calls.length) {
     chatWindowFirstId = null; chatWindowStart = 0;
     if (!hint) pauseMediaIn(box);
     if (!hint) box.innerHTML = `<div class="empty-hint">Это начало переписки с <b>${esc(title)}</b>. Сообщения идут напрямую или через твой сервер. <svg class="ic" viewBox="0 0 24 24"><path d="M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10,10-4.48,10-10S17.52,2,12,2Zm0,18c-4.41,0-8-3.59-8-8s3.59-8,8-8,8,3.59,8,8-3.59,8-8,8Z"/><path d="M12,6c-3.31,0-6,2.69-6,6s2.69,6,6,6,6-2.69,6-6-2.69-6-6-6Zm0,10c-2.21,0-4-1.79-4-4s1.79-4,4-4,4,1.79,4,4-1.79,4-4,4Z"/></svg></div>`;
@@ -1581,6 +1586,19 @@ function renderChat({ preserveScroll = false } = {}) {
   const have = new Map();
   box.querySelectorAll(".msgrow[data-mid]").forEach((row) => have.set(row.dataset.mid, row));
   const ordered = [], newImages = [];
+  const callIds = new Set(calls.map((r) => r.id)), haveCalls = new Map();
+  box.querySelectorAll(".callrow").forEach((row) => {
+    if (callIds.has(row.dataset.cid)) haveCalls.set(row.dataset.cid, row); else row.remove();
+  });
+  // звонки встают между сообщениями по времени; старше показанных — не нужны
+  const callsFrom = chatWindowStart > 0 ? Number(visible.find((m) => m.sent_at)?.sent_at) || 0 : 0;
+  const callQueue = calls.filter((r) => {
+    if (r.startedAt >= callsFrom) return true;
+    haveCalls.get(r.id)?.remove(); return false;
+  });
+  const putCallsBefore = (at) => {
+    while (callQueue.length && callQueue[0].startedAt < at) { const r = callQueue.shift(); ordered.push(buildCallRow(r, haveCalls.get(r.id))); }
+  };
   let earlier = box.querySelector(".chat-earlier");
   if (chatWindowStart > 0) {
     if (!earlier) {
@@ -1603,6 +1621,7 @@ function renderChat({ preserveScroll = false } = {}) {
     for (const name of [peer.nickname, peer.name]) if (!authors.has(name)) authors.set(name, peer);
   }
   for (const m of visible) {
+    if (m.sent_at) putCallsBefore(m.sent_at);
     const author = g && !m.from_me ? authors.get(m.from_nick) : null;
     const avatar = author ? { av: dispAva(author), letter: (dispName(author) || "?")[0].toUpperCase() }
       : g && !m.from_me ? { av: "", letter: (m.from_nick || "?")[0].toUpperCase() } : rowAvatar(m, p, null, myLetter);
@@ -1622,6 +1641,7 @@ function renderChat({ preserveScroll = false } = {}) {
     row._sdRow = { signature, avatar: avatar.av, audio: m.audio, images: images.slice(), forwarded: m.forwarded_from, mine: m.from_me };
     ordered.push(row);
   }
+  putCallsBefore(Infinity);
   if (!box.firstChild) {
     const fragment = document.createDocumentFragment();
     for (const row of ordered) fragment.appendChild(row);
@@ -2033,11 +2053,14 @@ function openMsgMenu(e, m) {
   const sel = window.getSelection?.();
   const row = e.target?.closest?.(".msgrow");
   const picked = sel && !sel.isCollapsed && row?.contains(sel.anchorNode) ? String(sel).trim() : "";
+  // картинка под курсором, а если нажали рядом — первая в сообщении
+  const imageAt = msgImages(m)[Number(e.target?.closest?.(".chat-img")?.dataset.i) || 0] || "";
   const actions = [
     `<button data-act="forward">Переслать</button>`,
     `<button data-act="pin">${isPinned ? "Открепить" : "Закрепить"}</button>`,
     `<button data-act="reply">Ответить</button>`,
     mine ? `<button data-act="edit">Изменить</button>` : "",
+    imageAt ? `<button data-act="img-copy">Копировать картинку</button><button data-act="img-save">Сохранить картинку…</button>` : "",
     picked || m.text ? `<button data-act="copy">${picked ? "Копировать выделенное" : "Копировать текст"}</button>` : "",
     `<button data-act="del" class="danger">Удалить</button>`,
   ].filter(Boolean).join("");
@@ -2057,7 +2080,9 @@ function openMsgMenu(e, m) {
     closeMsgMenu();
     if (!src) return;
     const act = b.dataset.act;
-    if (act === "pin") { togglePinned(curKey(), src);
+    if (act === "img-copy") { copyImage(imageAt);
+    } else if (act === "img-save") { saveImage(imageAt);
+    } else if (act === "pin") { togglePinned(curKey(), src);
     } else if (act === "react") {
       const emoji = b.dataset.emoji;
       const exists = (src.reactions || []).find((r) => r.emoji === emoji);
@@ -2321,13 +2346,29 @@ document.addEventListener("keydown", (e) => {
     else minimizeWatch();
   }
 });
-$("#btn-img-copy").onclick = async () => {
+// буфер обмена принимает картинки только в PNG, а в чате они обычно JPEG
+async function copyImage(src) {
+  if (!safeImg(src)) return;
   try {
-    const blob = await (await fetch($("#img-full").src)).blob();
-    await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+    const png = dataUrlToImg(src).then((img) => {
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
+      c.getContext("2d").drawImage(img, 0, 0);
+      return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("PNG"))), "image/png"));
+    });
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
     toast("Картинка скопирована <svg class='ic' viewBox='0 0 24 24'><path d='M16,1H4A2,2,0,0,0,2,3V17H4V3H16Z'/><path d='M19,5H8A2,2,0,0,0,6,7V21a2,2,0,0,0,2,2H19a2,2,0,0,0,2-2V7A2,2,0,0,0,19,5ZM19,21H8V7H19Z'/></svg>");
   } catch (e) { toast("Не скопировалось: " + e, true); }
-};
+}
+async function saveImage(src) {
+  if (!safeImg(src)) return;
+  try {
+    const path = await invoke("save_chat_image", { dataUrl: src });
+    if (path) toast(`${t("Картинка сохранена")}: ${fileName(path)}`);
+  } catch (e) { toast("Не удалось сохранить: " + e, true); }
+}
+$("#btn-img-copy").onclick = () => copyImage($("#img-full").src);
+$("#btn-img-save").onclick = () => saveImage($("#img-full").src);
 
 // ---------- files ----------
 async function sendPaths(peerIp, paths) {
@@ -3292,40 +3333,174 @@ function ringbackStop() {
   incomingRingtoneStop();
 }
 
-// ---------- история звонков (локально, в call-history.json) ----------
-let callHistoryRows = [];
-function fmtCallDuration(sec) { return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
-const CALL_STATUS = { missed: "Пропущен", unanswered: "Без ответа" };
-async function renderCallHistory() {
-  const host = $("#call-history-list"); if (!host) return;
-  try { callHistoryRows = (await invoke("get_call_history")) || []; } catch { callHistoryRows = []; }
-  host.innerHTML = "";
-  if (!callHistoryRows.length) { host.textContent = "Звонков пока нет"; return; }
-  for (const row of [...callHistoryRows].reverse()) {
-    const d = document.createElement("div");
-    d.className = "call-history-row";
-    const p = peers.find((x) => x.ip === row.peer || (x.ips || []).includes(row.peer));
-    const target = row.group ? "Группа: " + row.peer : (p ? dispName(p) : row.peer);
-    const kind = CALL_STATUS[row.status] || (row.direction === "incoming" ? "Входящий" : "Исходящий");
-    const dur = row.status === "completed" ? " · " + fmtCallDuration(row.durationSecs) : "";
-    d.textContent = `${kind} · ${target} · ${new Date(row.startedAt).toLocaleString()}${dur}`;
-    host.appendChild(d);
-  }
+// ---------- звонки в чате (локально, в call-history.json) ----------
+let callRows = [];
+const CALL_IC = '<svg class="ic" viewBox="0 0 24 24"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg>';
+const RING_FOR = 60000; // сколько звоним, прежде чем звонок станет пропущенным
+function fmtCallDuration(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = String(sec % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
-$("#clear-call-history")?.addEventListener("click", async () => {
-  try { await invoke("clear_call_history"); await renderCallHistory(); } catch (e) { toast("" + e, true); }
-});
+async function loadCallRows() {
+  try { callRows = (await invoke("get_call_history")) || []; } catch { callRows = []; }
+  callRows.sort((a, b) => a.startedAt - b.startedAt);
+  syncChatCalls();
+}
+// как зовут контакт, коротко: «Саня начал звонок»
+function callName(ip, fallback = "") {
+  const p = peers.find((x) => x.ip === ip || x.ips?.includes(ip));
+  if (!p) return fallback || showAddr(ip);
+  return (p.name && p.name !== p.ip ? p.name : p.nickname) || fallback || showAddr(p.ip);
+}
+function callStarter(r) {
+  if (r.direction === "outgoing") return myNick();
+  return r.group ? r.starter : callName(r.peer);
+}
+// записи о звонках этого чата; старые записи (до 0.3.51) — по адресу или имени группы
+function callsFor(key) {
+  if (!key) return [];
+  const gid = key.startsWith("g:") ? key.slice(2) : "";
+  if (gid) {
+    const g = groups.find((x) => x.id === gid);
+    return callRows.filter((r) => r.chat ? r.chat === key : r.group && !!g && r.peer === g.name);
+  }
+  const p = peers.find((x) => x.ip === key);
+  const mine = (a) => a === key || !!p?.ips?.includes(a);
+  return callRows.filter((r) => !r.group && (mine(r.chat) || mine(r.peer)));
+}
+// звонок этого чата, который идёт или звонит прямо сейчас
+function liveCallRow(key) {
+  if (!key) return null;
+  const gid = key.startsWith("g:") ? key.slice(2) : "";
+  const row = (o) => ({ id: "live", live: true, group: !!gid, peer: key, ...o });
+  if (gid ? groupCall?.id === gid : currentCall === key) {
+    return row({ startedAt: activeCallStartedAt || Date.now(), direction: activeCallDirection, starter: groupCall?.starter || "", status: activeCallAnsweredAt ? "live" : "calling" });
+  }
+  if (pendingOffer && (gid ? pendingOffer.group?.id === gid : !pendingOffer.group && groupPeerIp(pendingOffer.ip) === key)) {
+    return row({ startedAt: pendingOffer.at, direction: "incoming", starter: pendingOffer.from || "", status: "ringing" });
+  }
+  const live = gid && liveGroupCall(gid);
+  if (!live) return null;
+  return row({ startedAt: live.since, direction: live.initiator && isMyAddr(live.initiator) ? "outgoing" : "incoming", starter: live.starter || starterName(live.initiator), status: "live" });
+}
+function starterName(initiator) {
+  if (!initiator) return "";
+  if (isMyAddr(initiator)) return myNick();
+  return peers.some((x) => x.ip === initiator || x.ips?.includes(initiator)) ? callName(initiator) : "";
+}
+const CALL_STATES = {
+  completed: "завершён", missed: "пропущенный", declined: "отклонён", unanswered: "нет ответа",
+  live: "идёт сейчас", calling: "звоним…", ringing: "звонит…",
+};
+// обычная строка в ленте: «Саня начал звонок · завершён · 5:12  16:32»
+function callRowHTML(r) {
+  const who = callStarter(r);
+  const dur = r.status === "completed" ? `<span data-no-i18n> · ${fmtCallDuration(r.durationSecs)}</span>` : "";
+  return `<span class="call-ic">${CALL_IC}</span><div>${who ? `<b data-no-i18n>${esc(who)}</b> <span>начал звонок</span>` : "<span>Звонок</span>"}`
+    + ` · <span class="call-st">${CALL_STATES[r.status] || CALL_STATES.completed}</span>${dur}<time>${esc(msgTime({ sent_at: r.startedAt }))}</time></div>`;
+}
+function callRowsHere(key) {
+  const live = liveCallRow(key);
+  return live ? [...callsFor(key), live].sort((a, b) => a.startedAt - b.startedAt) : callsFor(key);
+}
+function buildCallRow(r, old) {
+  const d = old || document.createElement("div");
+  const bad = ["missed", "declined", "unanswered"].includes(r.status);
+  d.className = "callrow " + (bad ? "bad" : "ok") + (r.live ? " now" : "");
+  d.dataset.cid = r.id;
+  d.title = new Date(r.startedAt).toLocaleString();
+  setUiHtml(d, callRowHTML(r));
+  return d;
+}
+// перерисовать чат, если изменились звонки в нём
+let chatCallsSignature = "";
+function chatCallsSig(key) {
+  return JSON.stringify([key, callRowsHere(key).map((r) => [r.id, r.status, r.live ? 0 : r.startedAt, callStarter(r)])]);
+}
+function syncChatCalls() {
+  if (renderedKey === curKey() && chatCallsSig(renderedKey) !== chatCallsSignature) renderChat();
+}
 // durationFrom — когда собеседник ответил: гудки в длительность не входят
-function saveCallRecord({ direction, peer, group = false, status = "completed", startedAt = Date.now(), durationFrom = startedAt, participants = [] }) {
+function saveCallRecord({ direction, peer, chat = peer, group = false, status = "completed", startedAt = Date.now(), durationFrom = startedAt, participants = [], starter = "" }) {
   const durationSecs = status === "completed" ? Math.max(0, Math.floor((Date.now() - durationFrom) / 1000)) : 0;
-  invoke("add_call_record", { record: { id: crypto.randomUUID(), startedAt, durationSecs, direction, status, peer, group, participants } })
-    .then(renderCallHistory)
-    .catch((e) => console.warn("call history", e));
+  const record = { id: crypto.randomUUID(), startedAt, durationSecs, direction, status, peer, chat, group, participants, starter };
+  callRows.push(record);
+  invoke("add_call_record", { record }).catch((e) => console.warn("call history", e));
+  setTimeout(syncChatCalls, 0); // когда состояние звонка уже обновлено
+}
+async function dropCallRows(key) {
+  const ids = callsFor(key).map((r) => r.id);
+  if (!ids.length) return;
+  callRows = callRows.filter((r) => !ids.includes(r.id));
+  await invoke("delete_call_records", { ids }).catch((e) => console.warn("call history", e));
+}
+// Входящий звонок закончился, а трубку не взяли: сбросил звонящий, прошла
+// минута или отклонили сами. hang — послать отбой звонящему.
+async function closePendingOffer(status, hang) {
+  const o = pendingOffer; if (!o) return;
+  pendingOffer = null;
+  $("#call-modal").classList.add("hidden"); ringbackStop();
+  const chat = o.group ? `g:${o.group.id}` : groupPeerIp(o.ip);
+  if (o.group && hang && !groupCallLive[o.group.id]) {
+    // звонок группы идёт без нас: видно, кто в нём, и можно войти
+    groupCallLive[o.group.id] = { notified: true, since: o.at, starter: o.from, session: o.group.session || "", name: o.group.name || "", initiator: o.group.initiator || o.ip, by: { [o.ip]: { members: [o.ip], at: Date.now() } } };
+  }
+  saveCallRecord({ direction: "incoming", peer: o.group ? (o.group.name || o.group.id) : chat, chat, group: !!o.group, status, startedAt: o.at, starter: o.from });
+  if (status === "missed") noteMissedCall(chat, callName(o.ip, o.from), o.group?.name);
+  renderGroups(); renderConv();
+  if (hang) await invoke("sig_send", { peerIp: o.ip, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
+}
+function noteMissedCall(chat, who, group) {
+  const away = document.hidden || !document.hasFocus();
+  const where = group ? `${who} · ${group}` : who;
+  if (chat !== curKey()) { unread[chat] = (unread[chat] || 0) + 1; renderContacts(); renderGroups(); }
+  toast(`${t("Пропущенный звонок")}: ${where}`);
+  playNotifySound(); pingHidden();
+  if (away) invoke("notify_missed_call", { title: t("Пропущенный звонок"), body: where }).catch(() => {});
+}
+// звонили, пока мы говорили с другим
+function missedWhileBusy(ip, from, group) {
+  const chat = group ? `g:${group.id}` : groupPeerIp(ip);
+  saveCallRecord({ direction: "incoming", peer: group ? (group.name || group.id) : chat, chat, group: !!group, status: "missed", starter: from || "" });
+  noteMissedCall(chat, callName(ip, from), group?.name);
+}
+// Минута без ответа: входящий становится пропущенным, исходящий — «нет ответа»,
+// а не взявшие трубку пропадают из группового звонка.
+function sweepRinging() {
+  const now = Date.now();
+  if (pendingOffer && now - pendingOffer.at >= RING_FOR) void closePendingOffer("missed", true);
+  if (currentCall && activeCallDirection === "outgoing" && callRingAt && !activeCallAnsweredAt && now - callRingAt >= RING_FOR) {
+    toast(`${callName(currentCall)} ${t("не отвечает")}`);
+    playCallLeaveSound(); hangup();
+  }
+  const call = groupCall;
+  if (!call) return;
+  const silent = Object.keys(gpc).filter((ip) => {
+    const g = gpc[ip];
+    return g.pc && !g.pc.remoteDescription && g.ringAt && now - g.ringAt >= RING_FOR && !call.heard?.has(ip);
+  });
+  for (const ip of silent) {
+    // у того, кому ещё звоним, окно звонка закроется и появится «пропущенный»
+    if (isMyAddr(call.initiator) && !gpc[ip].mesh) invoke("sig_send", { peerIp: ip, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
+    dropGroupMember(ip);
+  }
+  if (silent.length && !Object.keys(gpc).length) { toast("Никто не ответил", true); endGroupCall(true); }
+}
+setInterval(sweepRinging, 2000);
+// участник вышел или не взял трубку — больше не показываем его в звонке
+function dropGroupMember(ip) {
+  try { gpc[ip]?.pc.close(); } catch {}
+  delete gpc[ip]; dropRemoteVoice(ip);
+  if (!groupCall) return;
+  groupCall.members = groupCall.members.filter((m) => m !== ip);
+  groupCall.heard?.delete(ip);
+  renderCallPanel(); renderCallStage(); scheduleGroupCallState();
 }
 
 // ---------- WebRTC calls ----------
 let pc = null, currentCall = null, callTimer = null, callSec = 0, pendingOffer = null, callSetupPeer = null;
 let activeCallStartedAt = 0, activeCallDirection = "outgoing", activeCallAnsweredAt = 0;
+let callRingAt = 0, callDeclined = false; // когда пошли гудки; собеседник отклонил
 let iceOutBuf = [], iceInBuf = []; // кандидаты, пришедшие раньше готовности
 // ICE-кандидаты, пришедшие раньше, чем есть кому их отдать: звонок ещё звенит
 // или кандидат обогнал само предложение (через сервер кадры идут разными
@@ -3381,6 +3556,7 @@ function ensurePC(peerIp) {
 }
 function showCallUI(peerIp) {
   currentCall = peerIp;
+  callRingAt = Date.now(); callDeclined = false;
   callScreenOpen = true;
   bindSharesToCall(screenCallId(), [peerIp]);
   flushOutIce(peerIp); // отправить накопившиеся кандидаты
@@ -3391,7 +3567,7 @@ function hideCallUI() {
   const endedPeer = currentCall;
   if (endedPeer && activeCallStartedAt) {
     // исходящий без ответа — «без ответа», а не состоявшийся звонок
-    const status = activeCallAnsweredAt ? "completed" : "unanswered";
+    const status = activeCallAnsweredAt ? "completed" : callDeclined ? "declined" : "unanswered";
     saveCallRecord({ direction: activeCallDirection, peer: endedPeer, status, startedAt: activeCallStartedAt, durationFrom: activeCallAnsweredAt });
     activeCallStartedAt = activeCallAnsweredAt = 0;
   }
@@ -3719,7 +3895,7 @@ async function acceptCall() {
       invoke("sig_send", { peerIp: ip, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
       return;
     }
-    callSetupPeer = null;
+    callSetupPeer = null; activeCallStartedAt = activeCallAnsweredAt = 0;
     invoke("sig_send", { peerIp: ip, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
     requestMic();
     return;
@@ -3786,6 +3962,10 @@ function groupMemberState(ip) {
   if (st === "failed" || st === "closed" || st === "disconnected") return "lost";
   return g.pc.remoteDescription ? "joining" : "ringing";
 }
+// В звонке видно только тех, кто в нём, подключается или кому ещё звоним.
+function groupCallShown() {
+  return (groupCall?.members || []).filter((ip) => !isMyAddr(ip) && (groupMemberState(ip) !== "out" || groupCall.heard?.has(ip)));
+}
 function groupMemberLabel(ip) {
   const st = groupMemberState(ip);
   if (st !== "in" && st !== "joining" && groupCall?.heard?.has(ip)) return "в звонке, соединяемся…";
@@ -3803,7 +3983,7 @@ function renderCallPanel() {
   if (currentCall) parts.push(currentCall);
   if (groupCall) {
     $("#cp-title").textContent = `Группа: ${groupCall.name}`;
-    for (const m of groupCall.members) if (!parts.includes(m)) parts.push(m);
+    for (const m of groupCallShown()) if (!parts.includes(m)) parts.push(m);
   } else if (currentCall) {
     const p = peers.find((x) => x.ip === currentCall);
     $("#cp-title").textContent = p ? dispName(p) : currentCall;
@@ -3936,8 +4116,8 @@ function tileHTML({ key, ava, name, sub, mic, off, screen, onwatch }) {
 }
 function renderCallStage() {
   const box = $("#call-stage"); if (!box) return;
-  if (!inVoice()) { box.classList.add("hidden"); box.innerHTML = ""; renderCallScreen(); return; }
-  box.classList.remove("hidden");
+  if (!inVoice()) { box.innerHTML = ""; liveStageSignature = ""; renderLiveGroupStage(); renderCallScreen(); return; }
+  box.classList.remove("hidden", "live-preview"); liveStageSignature = "";
   box.innerHTML = "";
   const myLetter = ((profile.nickname || settings?.device_name || "?"))[0].toUpperCase();
   const me = document.createElement("div");
@@ -3954,10 +4134,7 @@ function renderCallStage() {
     box.appendChild(d.firstChild);
   };
   if (currentCall) addPeer(currentCall);
-  if (groupCall) for (const m of groupCall.members) {
-    if (myIp && m === myIp) continue; // себя не дублируем (есть плитка "Ты")
-    addPeer(m);
-  }
+  if (groupCall) for (const m of groupCallShown()) addPeer(m);
   // активные демонстрации — мини-плитки со стрелкой смотреть
   for (const [id, s] of Object.entries(myShares)) {
     const d = document.createElement("div");
@@ -3988,6 +4165,27 @@ function renderCallStage() {
     box.appendChild(d);
   }
   renderCallScreen();
+}
+// Мы не в звонке, а в открытой группе он идёт: над чатом видно, кто в нём.
+let liveStageSignature = "";
+function renderLiveGroupStage() {
+  const box = $("#call-stage");
+  if (!box || inVoice()) return;
+  const g = curGroup(), live = g ? liveGroupCall(g.id) : null;
+  if (!live) {
+    box.classList.add("hidden"); box.classList.remove("live-preview");
+    if (box.firstChild) box.innerHTML = "";
+    liveStageSignature = ""; return;
+  }
+  const people = live.members.map((ip) => ({ ip, p: peers.find((x) => x.ip === ip) }));
+  const signature = JSON.stringify([g.id, people.map(({ ip, p }) => [ip, p && dispName(p), p && dispAva(p), p?.online])]);
+  if (signature !== liveStageSignature) {
+    liveStageSignature = signature;
+    box.innerHTML = people.map(({ ip, p }) => tileHTML({ key: ip, ava: avaHTML(p || { name: ip, ip, online: true }, "lg"), name: p ? dispName(p) : showAddr(ip), sub: "в звонке", mic: "", off: false })).join("")
+      + `<div class="live-join"><button class="pill-btn live-call">${CALL_IC} <span>Присоединиться</span></button></div>`;
+    box.querySelector(".live-join button").onclick = () => joinLiveGroupCall(g.id);
+  }
+  box.classList.add("live-preview"); box.classList.remove("hidden");
 }
 let peerCallSignature = "", peerChatSignature = "";
 function renderPeerCallStage() {
@@ -4149,8 +4347,7 @@ function renderCallScreenStage() {
   const people = [];
   if (groupCall) {
     people.push({ key: "me", name: "Ты", ava: `<span class="ava lg"><span>${avaInner(profile.avatar, ((profile.nickname || settings?.device_name || "?")[0] || "?").toUpperCase())}</span></span>`, muted: micIsMuted() });
-    for (const m of groupCall.members) {
-      if (myIp && m === myIp) continue;
+    for (const m of groupCallShown()) {
       const p = callPeerByIp(m);
       const nm = p ? dispName(p) : m;
       if (!match(nm)) continue;
@@ -4393,7 +4590,7 @@ async function offerTo(peerIp, group, roster, mesh = false) {
   await c.setLocalDescription(offer);
   if (groupCall !== group || gpc[peerIp]?.pc !== c) return;
   const sdp = JSON.stringify(offer);
-  Object.assign(gpc[peerIp], { sentOffer: sdp, offeredAt: Date.now(), mesh });
+  Object.assign(gpc[peerIp], { sentOffer: sdp, offeredAt: Date.now(), ringAt: Date.now(), mesh });
   await invoke("sig_send", { peerIp, payload: meshOfferPayload(group, roster, sdp, mesh) });
 }
 // своё предложение ещё ждёт ответа — переслать его же (могло потеряться)
@@ -4415,7 +4612,7 @@ async function startGroupCall(g) {
   const roster = [...g.members];
   const aliases = rosterAliases(roster);
   const others = roster.map((m, i) => isMyAddr(m, aliases[i]) ? null : resolveMember(m, aliases[i]));
-  const call = groupCall = { id: g.id, name: g.name, members: [...new Set(others.filter(Boolean))], initiator: myIp, session: crypto.randomUUID(), roster, aliases };
+  const call = groupCall = { id: g.id, name: g.name, members: [...new Set(others.filter(Boolean))], initiator: myIp, starter: myNick(), session: crypto.randomUUID(), roster, aliases };
   showGroupUI();
   ringbackStart();
   toast(`Звоним группе «${g.name}»…`);
@@ -4540,12 +4737,14 @@ function onGroupCallState(v) {
   const gid = v?.group, ip = v?.ip;
   if (!gid || !ip || !groups.some((g) => g.id === gid)) return;
   if (groupCall && groupCall.id === gid) { // мы сами в этом звонке
-    if (v.active && sameGroupCall(groupCall, { id: gid, session: v.session || "" })) healMeshPeer(ip, groupCall);
+    if (!sameGroupCall(groupCall, { id: gid, session: v.session || "" })) return;
+    if (v.active) healMeshPeer(ip, groupCall);
+    else if (!gpc[ip]) dropGroupMember(ip); // вышел, а связаться с ним так и не успели
     return;
   }
   let e = groupCallLive[gid];
   if (v.active) {
-    if (!e || (v.session && e.session && e.session !== v.session)) e = groupCallLive[gid] = { session: v.session || "", name: v.name || "", initiator: v.initiator || "", by: {} };
+    if (!e || (v.session && e.session && e.session !== v.session)) e = groupCallLive[gid] = { since: Date.now(), session: v.session || "", name: v.name || "", initiator: v.initiator || "", by: {} };
     if (v.name) e.name = v.name;
     e.by[ip] = { members: Array.isArray(v.members) ? v.members.filter((m) => typeof m === "string") : [], at: Date.now() };
   } else if (e) {
@@ -4557,7 +4756,7 @@ function onGroupCallState(v) {
   if (live && live.members.length >= 2 && !groupCallLive[gid].notified && !inVoice() && pendingOffer?.group?.id !== gid) {
     groupCallLive[gid].notified = true;
     const g = groups.find((x) => x.id === gid);
-    toast(`${PHONE_IC} В группе «${esc(g?.name || live.name || "Группа")}» идёт звонок — можно войти`);
+    toast(`${t("Идёт звонок в группе")} «${g?.name || live.name || "Группа"}»`);
     playNotifySound(); pingHidden();
   }
   renderGroups(); renderConv();
@@ -4578,7 +4777,7 @@ async function joinLiveGroupCall(gid) {
   if (currentCall || groupCall) return;
   const g = groups.find((x) => x.id === gid);
   const roster = [...new Set([...live.members, myIp].filter(Boolean))];
-  const call = groupCall = { id: gid, name: g?.name || live.name || "Группа", members: live.members.slice(), initiator: live.initiator || live.members[0], session: live.session || "", roster, aliases: rosterAliases(roster) };
+  const call = groupCall = { id: gid, name: g?.name || live.name || "Группа", members: live.members.slice(), initiator: live.initiator || live.members[0], starter: live.starter || starterName(live.initiator), session: live.session || "", roster, aliases: rosterAliases(roster) };
   showGroupUI();
   toast("Входим в звонок…");
   await Promise.all(live.members.map(async (ip) => {
@@ -4588,6 +4787,7 @@ async function joinLiveGroupCall(gid) {
   setTimeout(() => {
     if (groupCall !== call || Object.values(gpc).some((x) => x.pc.remoteDescription)) return;
     toast("Никто не ответил — звонок уже закончился", true);
+    activeCallStartedAt = activeCallAnsweredAt = 0; // не поговорили — в чат не пишем
     endGroupCall(true);
   }, 15000);
 }
@@ -4617,7 +4817,7 @@ async function joinGroupCall(invitation) {
   const aliases = rosterAliases(roster, gref.aliases);
   const resolved = roster.map((m, i) => isMyAddr(m, aliases[i]) ? null : resolveMember(m, aliases[i]));
   const members = [...new Set([...resolved.filter(Boolean), viaIp])];
-  const call = groupCall = { id: gref.id, name: gref.name || "Группа", members, initiator: gref.initiator || viaIp, session: gref.session || "", roster, aliases };
+  const call = groupCall = { id: gref.id, name: gref.name || "Группа", members, initiator: gref.initiator || viaIp, starter: invitation.from || "", session: gref.session || "", roster, aliases };
   showGroupUI();
   try { await acceptMeshOffer(viaIp, viaSdp); }
   catch (e) { if (groupCall === call) { toast(`Не вступил: ${e}`, true); endGroupCall(); } return; }
@@ -4646,13 +4846,13 @@ function endGroupCall(silent) {
     if (stayed.length) {
       const by = {};
       for (const ip of stayed) by[ip] = { members: [ip], at: Date.now() };
-      groupCallLive[endedGroup.id] = { notified: true, session: endedGroup.session || "", name: endedGroup.name, initiator: endedGroup.initiator, by };
+      groupCallLive[endedGroup.id] = { notified: true, since: Date.now(), starter: endedGroup.starter, session: endedGroup.session || "", name: endedGroup.name, initiator: endedGroup.initiator, by };
     }
     clearTimeout(groupStateTimer); groupStateTimer = null;
   }
   if (endedGroup && activeCallStartedAt) {
     const status = activeCallAnsweredAt ? "completed" : "unanswered";
-    saveCallRecord({ direction: activeCallDirection, peer: endedGroup.name || endedGroup.id, group: true, status, participants: endedGroup.members, startedAt: activeCallStartedAt, durationFrom: activeCallAnsweredAt });
+    saveCallRecord({ direction: activeCallDirection, peer: endedGroup.name || endedGroup.id, chat: `g:${endedGroup.id}`, starter: endedGroup.starter, group: true, status, participants: endedGroup.members, startedAt: activeCallStartedAt, durationFrom: activeCallAnsweredAt });
     activeCallStartedAt = activeCallAnsweredAt = 0;
   }
   const hadCall = !!endedGroup || Object.keys(gpc).length > 0;
@@ -4686,11 +4886,7 @@ async function hangupGroup() {
   } finally { groupLeaveInFlight = false; }
 }
 async function leaveCallsBeforeClose() {
-  if (pendingOffer) {
-    await invoke("sig_send", { peerIp: pendingOffer.ip, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
-    pendingOffer = null;
-    $("#call-modal").classList.add("hidden");
-  }
+  if (pendingOffer) await closePendingOffer("declined", true);
   if (groupCall) await hangupGroup();
   if (currentCall) await hangup(currentCall);
   ringbackStop();
@@ -5339,6 +5535,48 @@ $("#set-language").onchange = async (e) => {
   try { localStorage.setItem("sd-lang", settings.language); } catch {}
   location.reload();
 };
+
+// ---------- первый запуск: язык и обучение (tour.js) ----------
+const TOUR_KEY = "sd-tour"; // new — язык ещё не выбран, go — показать обучение, done — пройдено
+function tourState(v) {
+  try { if (v) localStorage.setItem(TOUR_KEY, v); return localStorage.getItem(TOUR_KEY) || ""; } catch { return "done"; }
+}
+function openSettingsAt(id) {
+  if (!document.body.classList.contains("details-open")) $("#btn-details").click();
+  showSettingsSection(id);
+}
+async function startTour() {
+  tourState("go");
+  closeSettings();
+  await runTour({
+    lang: uiLang, nick: profile.nickname || "",
+    saveNick: async (nickname) => {
+      try {
+        profile = await invoke("save_profile", { nickname, avatar: profile.avatar || "" });
+        $("#me-nick").textContent = profile.nickname || settings.device_name;
+        $("#set-nick").value = profile.nickname || "";
+        renderMyAvatar();
+      } catch (e) { toast("" + e, true); }
+    },
+    actions: { openServer: () => openSettingsAt("sec-server"), closeSettings },
+  });
+  tourState("done");
+}
+async function firstRun() {
+  if (isMobileUi()) return;
+  const fresh = isDemo ? /[?&]tour/.test(location.search) : !profile.nickname && !peers.length && !groups.length;
+  if (!tourState()) tourState(fresh ? "new" : "done");
+  if (tourState() === "new") {
+    const lang = await askLanguage();
+    tourState("go");
+    settings.language = lang;
+    try { await invoke("save_settings", { settings }); } catch {}
+    try { localStorage.setItem("sd-lang", lang); } catch {}
+    if (lang !== uiLang) { location.reload(); return; }
+  }
+  if (tourState() === "go") await startTour();
+}
+$("#btn-tour").onclick = () => startTour();
 
 // ---------- wire UI ----------
 $("#peer-search").addEventListener("input", renderContacts);
@@ -6272,15 +6510,7 @@ $("#cm-accept").onclick = async () => {
 };
 $("#cm-decline").onclick = async () => {
   playCallEndSound();
-  if (pendingOffer?.group?.id) {
-    const gr = pendingOffer.group;
-    groupCallLive[gr.id] = { notified: true, session: gr.session || "", name: gr.name || "", initiator: gr.initiator || pendingOffer.ip, by: { [pendingOffer.ip]: { members: [pendingOffer.ip], at: Date.now() } } };
-    setTimeout(() => { renderGroups(); renderConv(); }, 0);
-  }
-  if (pendingOffer) saveCallRecord({ direction: "incoming", peer: pendingOffer.group?.name || pendingOffer.ip, group: !!pendingOffer.group, status: "missed" });
-  $("#call-modal").classList.add("hidden"); ringbackStop();
-  if (pendingOffer) await invoke("sig_send", { peerIp: pendingOffer.ip, payload: { kind: "call-hangup", from: profile.nickname || "" } }).catch(() => {});
-  pendingOffer = null;
+  await closePendingOffer("declined", true);
 };
 // ---------- presence: кто в звонке / кто показывает ----------
 function myPresence() {
@@ -6355,7 +6585,7 @@ $("#del-self").onclick = async () => {
   const key = curKey();
   if (!t || !key) return;
   try {
-    if (t.mode === "clear") await invoke("clear_chat", { peerIp: key, forPeer: false });
+    if (t.mode === "clear") { await invoke("clear_chat", { peerIp: key, forPeer: false }); await dropCallRows(key); }
     else await invoke("delete_msgs", { peerIp: key, ids: [t.id], forPeer: false });
     chats[key] = await invoke("get_chat", { peerIp: key }); renderChat();
   } catch (e) { toast("" + e, true); }
@@ -6365,7 +6595,7 @@ $("#del-all").onclick = async () => {
   const key = curKey();
   if (!t || !key) return;
   try {
-    if (t.mode === "clear") await invoke("clear_chat", { peerIp: key, forPeer: true });
+    if (t.mode === "clear") { await invoke("clear_chat", { peerIp: key, forPeer: true }); await dropCallRows(key); }
     else await invoke("delete_msgs", { peerIp: key, ids: [t.id], forPeer: true });
     chats[key] = await invoke("get_chat", { peerIp: key }); renderChat();
     toast("Удалено у обоих <svg class='ic' viewBox='0 0 24 24'><path d='M9,16.17,4.83,12l-1.42,1.41L9,19,21,7l-1.41-1.41Z'/></svg>");
@@ -6925,11 +7155,13 @@ try {
       }
       if (waiting && pendingOffer.ip === ip && sameGroupCall(waiting, group)) return;
       if (currentCall || groupCall || pendingOffer || callSetupPeer) {
+        missedWhileBusy(ip, from, group);
         // занят: busy — на другом своём устройстве звонок пусть звонит дальше
         await invoke("sig_send", { peerIp: ip, payload: { kind: "call-hangup", from: myNick(), busy: true } }).catch(() => {});
         return;
       }
-      pendingOffer = { ip, sdp, group };
+      pendingOffer = { ip, sdp, group, from: from || "", at: Date.now() };
+      renderConv();
       $("#cm-name").textContent = `${group.name || "Группа"} — звонит ${from} · ${ip}`;
       $("#cm-avatar").outerHTML = `<span class="ava lg"><span><svg class="ic" viewBox="0 0 24 24" style="width:28px;height:28px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg></span></span>`.replace('class="ava lg', 'id="cm-avatar" class="ava lg');
       $("#call-modal").classList.remove("hidden");
@@ -6938,10 +7170,12 @@ try {
     }
     if (currentCall || groupCall || pendingOffer || callSetupPeer) {
       if (currentCall === ip) return;
+      missedWhileBusy(ip, from);
       await invoke("sig_send", { peerIp: ip, payload: { kind: "call-hangup", from: myNick(), busy: true } }).catch(() => {});
       return;
     }
-    pendingOffer = { ip, sdp };
+    pendingOffer = { ip, sdp, from: from || "", at: Date.now() };
+    renderConv();
     const p = peers.find((x) => x.ip === ip);
     $("#cm-name").textContent = `${from || (p ? dispName(p) : ip)} · ${ip}`;
     $("#cm-avatar").outerHTML = (p ? avaHTML(p, "lg") : `<span class="ava lg"><span>?</span></span>`).replace('class="ava lg', 'id="cm-avatar" class="ava lg');
@@ -6990,29 +7224,26 @@ try {
   await listen("safedrop-hangup", (e) => {
     const ip = e.payload?.ip;
     if (pendingOffer?.ip === ip) {
-      saveCallRecord({ direction: "incoming", peer: ip, group: !!pendingOffer.group, status: "missed", startedAt: Date.now() });
-      pendingOffer = null;
-      $("#call-modal").classList.add("hidden");
-      ringbackStop();
-      toast("Вызов отклонён");
+      void closePendingOffer("missed", false);
       return;
     }
     if (groupCall && ip && groupCall.members.includes(ip)) {
+      const g = gpc[ip], joined = !!g?.pc.remoteDescription || groupCall.heard?.has(ip);
+      const late = g?.ringAt && Date.now() - g.ringAt >= RING_FOR - 5000;
       void closeScreensForPeer(ip);
-      try { gpc[ip]?.pc.close(); } catch {}
-      delete gpc[ip]; dropRemoteVoice(ip);
-      groupCall.members = groupCall.members.filter((m) => m !== ip);
+      dropGroupMember(ip);
       playCallLeaveSound();
-      toast("Участник вышел из звонка");
-      renderCallPanel(); renderCallStage();
+      toast(`${callName(ip)} ${t(joined ? "больше не в звонке" : late ? "не отвечает" : "не взял трубку")}`);
       if (!Object.keys(gpc).length) endGroupCall(true);
       return;
     }
     if (groupCall || currentCall !== ip) return; // чужой или устаревший hangup
-    $("#call-modal").classList.add("hidden"); pendingOffer = null; ringbackStop();
+    ringbackStop();
     void closeScreensForPeer(ip);
     playCallLeaveSound();
-    toast("Звонок завершён"); hideCallUI();
+    // отбой до ответа: сразу — отклонил, под конец минуты — просто не взял трубку
+    callDeclined = !activeCallAnsweredAt && Date.now() - callRingAt < RING_FOR - 5000;
+    toast(activeCallAnsweredAt ? "Звонок завершён" : callDeclined ? "Звонок отклонён" : "Нет ответа"); hideCallUI();
   });
   await listen("safedrop-group-call-state", (e) => onGroupCallState(e.payload));
   await listen("safedrop-groups", (e) => {
@@ -7052,6 +7283,7 @@ try {
     pendingOffer = null;
     $("#call-modal").classList.add("hidden");
     ringbackStop();
+    renderConv();
     toast(what === "call-answer" ? "Звонок принят на другом устройстве" : "Звонок отклонён на другом устройстве");
   });
   loadServer();
@@ -8645,6 +8877,7 @@ try {
 uiReady = true;
 syncBgVideo();
 flushUi();
+if (settings) firstRun().catch((e) => console.error("tour", e));
 // чистка зависших показов: соединение умерло — плитку долой, без чёрных экранов
 const discCount = {};
 function sweepStale() {
