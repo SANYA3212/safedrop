@@ -350,3 +350,6 @@ html.mobile.m-locked #m-lockbar {
   background: rgba(20, 24, 40, .92); border: 1px solid var(--line); color: var(--text); font-size: 14px;
 }
 html.mobile.m-locked #call-screen .cs-controls { bottom: calc(86px + var(--m-bot)); }
+
+/* обучение — для окна ПК (подсказки указывают на его кнопки): на телефоне его нет */
+html.mobile .card:has(> #btn-tour) { display: none; }
