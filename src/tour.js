@@ -4,6 +4,7 @@
 
 const svg = (body, size = 24) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const ICONS = {
+  camera: '<path d="M4 8.5a2 2 0 0 1 2-2h1.6l1.2-2h6.4l1.2 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.2"/>',
   chevron: '<path d="M9 5l7 7-7 7"/>',
   close: '<path d="M7 7l10 10M17 7L7 17"/>',
   call: '<path d="M21 16.9v2.6a2 2 0 0 1-2.200 2A18 18 0 0 1 3 5.700 2 2 0 0 1 5 3.500h2.600a1.500 1.500 0 0 1 1.500 1.300l.5 2.900a1.500 1.500 0 0 1-.4 1.300l-1.300 1.300a14 14 0 0 0 5.800 5.800l1.300-1.300a1.500 1.500 0 0 1 1.300-.4l2.900.5a1.500 1.500 0 0 1 1.300 1.500z"/>',
@@ -46,8 +47,8 @@ const STEPS = [
   },
   {
     page: "nick",
-    ru: ["Как тебя зовут?", "Этот ник увидят друзья. Аватарку можно добавить в настройках профиля."],
-    en: ["What's your name?", "Friends will see this nickname. You can add a picture in your profile settings."],
+    ru: ["Как тебя зовут?", "Ник и аватарку увидят друзья. Нажми на кружок, чтобы выбрать картинку."],
+    en: ["What's your name?", "Friends will see your nickname and picture. Click the circle to choose one."],
   },
   {
     at: "#btn-add",
@@ -55,9 +56,9 @@ const STEPS = [
     en: ["Add a friend", "Click and enter their address if you share a network or use Radmin VPN. Friends on the same SafeDrop server appear by themselves."],
   },
   {
-    at: "#contact-list", lock: true,
-    ru: ["Твои контакты", "Нажми на друга, чтобы открыть чат. Зелёная точка значит, что он в сети, а рядом видно, во что он играет."],
-    en: ["Your contacts", "Click a friend to open the chat. A green dot means they're online, and next to it you can see what they're playing."],
+    at: "#contact-list .contact", lock: true, enter: "addContact",
+    ru: ["Твои контакты", "Это тестовый друг, после обучения он исчезнет. Нажатие открывает чат, зелёная точка значит «в сети», а рядом видно, во что человек играет."],
+    en: ["Your contacts", "This is a test friend who disappears after the tour. A click opens the chat, a green dot means online, and next to it you can see what they're playing."],
   },
   {
     at: "#composer", lock: true,
@@ -81,8 +82,8 @@ const STEPS = [
   },
   {
     at: "#btn-group-add", art: "group",
-    ru: ["Собери группу", "Общий чат и звонок на всех. Кто сейчас в звонке, видно над чатом, и войти можно в любой момент."],
-    en: ["Create a group", "One chat and call for everyone. You can see who's in the call above the chat and join at any time."],
+    ru: ["Собери группу", "Общий чат и звонок на всех. Кто сейчас в звонке, видно над чатом. Добавить людей можно и потом, кнопкой вверху чата группы."],
+    en: ["Create a group", "One chat and call for everyone. You can see who's in the call above the chat. Add people later with the button at the top of the group chat."],
   },
   {
     at: "#btn-details", click: true,
@@ -152,8 +153,8 @@ function artHTML(kind, say) {
 let active = false;
 
 /**
- * Показать обучение. ctx: lang, nick, saveNick(text), actions { openSettings(id),
- * openTheme(id), closeSettings }. Промис завершается, когда дошли до конца или пропустили.
+ * Показать обучение. ctx: lang, nick, avatar, saveNick(text), pickAvatar() → картинка
+ * или "", actions { openSettings(id), openTheme(id), closeSettings, addContact }. Промис завершается, когда дошли до конца или пропустили.
  */
 export function runTour(ctx) {
   if (active) return Promise.resolve();
@@ -222,7 +223,7 @@ export function runTour(ctx) {
         return `<img class="tour-logo" src="logo.png" alt="" width="76" height="76" /><h2>${title}</h2><ul>${rows}</ul>${next(say("Продолжить", "Continue"))}<button class="tour-skip">${say("Пропустить обучение", "Skip the tour")}</button>`;
       }
       if (s.page === "nick") {
-        return `<span class="tour-ava"></span><h2>${title}</h2><p>${text}</p><input class="tour-nick" maxlength="32" spellcheck="false" placeholder="${say("Ник", "Nickname")}" />${next(say("Продолжить", "Continue"))}<button class="tour-back">${say("Назад", "Back")}</button>`;
+        return `<button class="ava-pick" title="${say("Выбрать аватарку", "Choose a picture")}"><span class="ava-face"></span><i class="ava-cam">${svg(ICONS.camera, 18)}</i></button><h2>${title}</h2><p>${text}</p><input class="tour-nick" maxlength="32" spellcheck="false" placeholder="${say("Ник", "Nickname")}" />${next(say("Продолжить", "Continue"))}<button class="tour-back">${say("Назад", "Back")}</button>`;
       }
       return `<svg class="tour-check" viewBox="0 0 80 80" width="84" height="84" aria-hidden="true"><circle cx="40" cy="40" r="36"/><path d="M25 41.500l10.500 10.500L56 30.500"/></svg><h2>${title}</h2><p>${text}</p>${next(say("Начать", "Get started"))}`;
     }
@@ -244,9 +245,18 @@ export function runTour(ctx) {
       if (back) back.onclick = () => go(-1);
       if (skip) skip.onclick = finish;
       if (nick) {
-        const ava = card.querySelector(".tour-ava");
-        nick.value = typed; ava.textContent = letter();
-        nick.oninput = () => { typed = nick.value; ava.textContent = letter(); };
+        const face = card.querySelector(".ava-face");
+        const draw = () => {
+          if (!ctx.avatar) { face.textContent = letter(); return; }
+          const img = new Image(); img.src = ctx.avatar; img.alt = ""; face.replaceChildren(img);
+        };
+        nick.value = typed; draw();
+        nick.oninput = () => { typed = nick.value; if (!ctx.avatar) draw(); };
+        card.querySelector(".ava-pick").onclick = async () => {
+          const picked = await ctx.pickAvatar();
+          if (picked) { ctx.avatar = picked; draw(); face.animate([{ transform: "scale(.7)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" }); }
+          nick.focus();
+        };
         nick.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(1); } };
       }
       if (s.at) document.querySelector(s.at)?.scrollIntoView?.({ block: "nearest" });
@@ -288,6 +298,12 @@ export function runTour(ctx) {
       if (s.click && e.target.closest?.(s.at)) setTimeout(() => go(1), 60);
     }
     function onKey(e) {
+      // Tab не уводит за подсказку, к кнопкам под затемнением
+      if (e.key === "Tab" && !document.querySelector(".overlay:not(.hidden)") && (STEPS[at].lock || STEPS[at].page)) {
+        const all = [...card.querySelectorAll("button, input")], i = all.indexOf(document.activeElement);
+        e.preventDefault(); all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
+        return;
+      }
       if (e.key !== "Escape" || document.querySelector(".overlay:not(.hidden)")) return; // Esc — для окна поверх
       e.preventDefault(); e.stopPropagation(); finish();
     }

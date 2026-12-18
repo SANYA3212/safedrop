@@ -55,6 +55,7 @@
         <div class="conv-actions">
           <button id="btn-call" class="pill-btn accent" title="Позвонить"><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:4px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg> Звонок</button>
           
+          <button id="btn-group-edit" class="pill-btn hidden" title="Участники группы"><svg class="ic" viewBox="0 0 24 24"></svg></button>
           <button id="btn-clear-chat" class="pill-btn" title="Очистить чат"><svg class="ic" viewBox="0 0 24 24"><path d="M17,4V5H15V4H9V5H7V4A2,2,0,0,1,9,2h6A2,2,0,0,1,17,4Z"/><path d="M20,6H4A1,1,0,0,0,4,8H5V20a2,2,0,0,0,2,2H17a2,2,0,0,0,2-2V8h1a1,1,0,0,0,0-2Z"/></svg></button>
           <button id="btn-msg-search" class="pill-btn" title="Поиск по сообщениям"><svg class="ic" viewBox="0 0 24 24"><path d="M10,2a8,8,0,1,0,4.9,14.3l5,5,1.4-1.4-5-5A8,8,0,0,0,10,2Zm0,2a6,6,0,1,1,0,12,6,6,0,0,1,0-12Z"/></svg></button>
           
@@ -658,7 +659,17 @@
   </div>
 </div>
 
-<div id="group-modal" class="hidden overlay"><div class="modal text"><h2 id="group-title">Новая группа</h2><div class="group-avatar-row"><span id="group-avatar-preview" class="ava lg"><span>?</span></span><div class="col"><button id="group-avatar-pick">Выбрать аватарку…</button><button id="group-avatar-clear">Убрать</button></div></div><label>Название<input id="group-name" maxlength="40" placeholder="Например, Команда" /></label><div class="muted">Участники:</div><div id="group-members"></div><div class="row center"><button id="group-save" class="primary">Сохранить</button><button id="group-leave" class="hidden">Выйти из группы</button><button id="group-del" class="danger hidden">Удалить группу</button><button id="group-cancel">Отмена</button></div></div></div>
+<div id="group-modal" class="hidden overlay"><div class="modal gm" role="dialog" aria-labelledby="group-title">
+  <button id="group-cancel" class="gm-close" title="Закрыть"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  <h2 id="group-title">Новая группа</h2>
+  <button id="group-avatar-pick" class="ava-pick" title="Выбрать аватарку"><span id="group-avatar-preview" class="ava-face"></span><i class="ava-cam"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5a2 2 0 0 1 2-2h1.6l1.2-2h6.4l1.2 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.2"/></svg></i></button>
+  <button id="group-avatar-clear" class="gm-link hidden">Убрать аватарку</button>
+  <input id="group-name" class="gm-name" maxlength="40" placeholder="Название группы" spellcheck="false" />
+  <input id="group-search" class="gm-search hidden" type="search" placeholder="Найти контакт" spellcheck="false" />
+  <div id="group-members"></div>
+  <button id="group-save" class="gm-save">Создать группу</button>
+  <div id="group-manage" class="gm-manage hidden"><button id="group-leave">Выйти из группы</button><button id="group-del">Удалить группу</button></div>
+</div></div>
 
 <div id="call-panel" class="hidden">
   <div class="cp-head"><b id="cp-title">Звонок</b><div class="cp-head-btns"><button id="cp-close" title="Закрыть (Esc)"><svg class="ic" viewBox="0 0 24 24"><path d="M13.41,12l4.29-4.29a1,1,0,0,0-1.41-1.41L12,10.59,7.71,6.29A1,1,0,0,0,6.29,7.71L10.59,12,6.29,16.29a1,1,0,0,0,1.41,1.41L12,13.41l4.29,4.29a1,1,0,0,0,1.41-1.41Z"/></svg></button></div></div>

@@ -21,6 +21,8 @@ const $ = (s) => document.querySelector(s);
 let settings = null, profile = { nickname: "", avatar: "" };
 let peers = [], selectedIp = null, chats = {}, unread = {};
 let groups = [], selGroup = null, myIp = "", myIps = [];
+const TOUR_IP = "tour"; // «адрес» тестового контакта из обучения
+let tourPeer = null;
 const seenIds = new Set(); // защита от дублей сообщений
 let pendingFile = null;
 let uiHidden = document.hidden, uiReady = false;
@@ -336,6 +338,9 @@ function applyTheme() {
   r.setProperty("--bg", base);
   r.setProperty("--gradient", t.bg_gradient || base);
   r.setProperty("--accent", t.accent || "#5b8cff");
+  // текст на кнопках цвета акцента: на светлом акценте белый не прочитать
+  const [ar, ag, ab] = hexA(t.accent || "#5b8cff", 1).match(/\d+/g).map(Number);
+  r.setProperty("--on-accent", ar * .299 + ag * .587 + ab * .114 > 170 ? "#111318" : "#fff");
   tokens.setProperty("--accent2", t.accent_secondary || "#9b59ff");
   r.setProperty("--button-gradient-from", t.button_gradient_from || "#5b8cff");
   r.setProperty("--button-gradient-to", t.button_gradient_to || "#9b59ff");
@@ -647,9 +652,10 @@ function filteredPeers() {
   const q = ($("#peer-search").value || "").toLowerCase();
   // События приходят из HashMap без порядка, таймер — с другим порядком.
   // Сортируем копию, чтобы выделение и сам массив peers не менялись.
-  return peers.filter((p) => !q || dispName(p).toLowerCase().includes(q) || p.ip.includes(q))
+  const list = peers.filter((p) => !q || dispName(p).toLowerCase().includes(q) || p.ip.includes(q))
     .sort((a, b) => Number(!!b.online) - Number(!!a.online) || Number(!!b.trusted) - Number(!!a.trusted)
       || dispName(a).localeCompare(dispName(b), "ru", { sensitivity: "base" }) || a.ip.localeCompare(b.ip));
+  return tourPeer ? [tourPeer, ...list] : list;
 }
 function renderAll() { renderContacts(); renderGroups(); renderConv(); renderPeerCard(); }
 let contactsSignature = "", convSignature = "", peerCardSignature = "", groupsSignature = "";
@@ -729,7 +735,7 @@ function renderContacts() {
     cursor = d.nextElementSibling;
   }
 }
-function sel() { return peers.find((p) => p.ip === selectedIp) || null; }
+function sel() { return tourPeer && selectedIp === TOUR_IP ? tourPeer : peers.find((p) => p.ip === selectedIp) || null; }
 async function selectPeer(ip) {
   if (curKey() !== ip) resetChatWindow();
   selectedIp = ip; selGroup = null; unread[ip] = 0;
@@ -737,7 +743,7 @@ async function selectPeer(ip) {
   hideChatSearch();
   renderTypingBadge(curKey());
   renderContacts(); renderGroups(); renderConv(); renderPeerCard();
-  try { chats[ip] = await invoke("get_chat", { peerIp: ip }); chats[ip].forEach((m) => seenIds.add(m.id)); } catch { chats[ip] = []; }
+  if (ip !== TOUR_IP) { try { chats[ip] = await invoke("get_chat", { peerIp: ip }); chats[ip].forEach((m) => seenIds.add(m.id)); } catch { chats[ip] = []; } }
   renderChat();
   markDirectChatRead();
 }
@@ -750,6 +756,8 @@ function renderConv() {
   if (signature === convSignature) return;
   convSignature = signature;
   const g = curGroup();
+  $("#btn-group-edit").classList.toggle("hidden", !g);
+  $("#conv-head").classList.toggle("is-group", !!g);
   if (g) {
     const on = g.members.filter((m) => peers.find((p) => p.ip === m)?.online);
     $("#conv-name").textContent = g.name;
@@ -769,7 +777,7 @@ function renderConv() {
     return;
   }
   $("#conv-name").textContent = dispName(p);
-  $("#conv-sub").textContent = `${showAddr(liveAddr(p))} · ${p.online ? `в сети · ${p.ping_ms ?? "?"} мс` : "не в сети"}`;
+  $("#conv-sub").textContent = p === tourPeer ? "в сети" : `${showAddr(liveAddr(p))} · ${p.online ? `в сети · ${p.ping_ms ?? "?"} мс` : "не в сети"}`;
   setUiAvatar($("#conv-ava"), avaHTML(p, "md").replace('class="ava md', 'id="conv-ava" class="ava md'));
 }
 function renderPeerCard() {
@@ -885,8 +893,9 @@ let groupAvatarEdit = "";
 function renderGroupAvatarPreview() {
   const preview = $("#group-avatar-preview");
   if (!preview) return;
-  const letter = esc(($("#group-name")?.value || "?")[0].toUpperCase());
-  preview.innerHTML = `<span>${avaInner(groupAvatarEdit, letter)}</span>`;
+  const letter = ($("#group-name")?.value.trim() || "")[0]?.toUpperCase() || "";
+  preview.innerHTML = avaInner(groupAvatarEdit, letter) || uiIcon("users", "");
+  $("#group-avatar-clear").classList.toggle("hidden", !groupAvatarEdit);
 }
 function renderGroups() {
   if (deferUi(renderGroups)) return;
@@ -909,6 +918,7 @@ function renderGroups() {
     const groupTypingText = typingPeers.has(groupTypingKey) && typingPeers.get(groupTypingKey)?.size ? typingLabel(groupTypingKey) : "";
     d.innerHTML = `${groupAva(g, "sm")}<div class="meta"><b><span class="nm">${esc(g.name)}</span>${groupTypingText ? `<span class="typing-badge" style="margin-left:6px;font-size:11px;color:#3ddc84;">${esc(groupTypingText)}</span>` : ""}</b><small><svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:2px"><g transform="translate(1.5 1.5)" stroke-width="1.35"><g fill="none" fill-rule="evenodd" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" transform="translate(1 2)"> <path d="m7.5.5c1.65685425 0 3 1.34314575 3 3v2c0 1.65685425-1.34314575 3-3 3s-3-1.34314575-3-3v-2c0-1.65685425 1.34314575-3 3-3zm7 14v-.7281753c0-3.1864098-3.6862915-5.2718247-7-5.2718247s-7 2.0854149-7 5.2718247v.7281753c0 .5522847.44771525 1 1 1h12c.5522847 0 1-.4477153 1-1z"/> <path d="m11.5199327.67783074c1.1547685.41741154 1.9800673 1.52341097 1.9800673 2.82216926v1c0 1.29707884-.8475766 2.5813505-2 3 .6742649-.91876977 1.0109204-2.0857069 1.0099664-3.50081137s-.3309652-2.52222377-.9900337-3.32135789zm4.9800673 14.82216926h1c.5522847 0 1-.4477153 1-1 0-.2427251 0-.4854502 0-.7281753 0-2.1698712-1.7094418-3.82917861-3.8465775-4.66705336 0 0 2.8465775 2.39522866 1.8465775 6.39522866z" fill="currentColor"/> </g></g></svg> ${g.members.length} · <span style="color:#3ddc84">●</span> ${on}${live ? ` · <span style="color:#3ddc84">${PHONE_IC} <span>звонок</span>: ${live.members.length}</span>` : ""}${busy ? ' · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M21,15v3.93a2,2,0,0,1-2.29,2A18,18,0,0,1,3.14,5.29,2,2,0,0,1,5.13,3H9a1,1,0,0,1,1,.89,10.74,10.74,0,0,0,1,3.78,1,1,0,0,1-.42,1.26l-.86.49a1,1,0,0,0-.33,1.46,14.08,14.08,0,0,0,3.69,3.69,1,1,0,0,0,1.46-.33l.49-.86A1,1,0,0,1,16.33,13a10.74,10.74,0,0,0,3.78,1A1,1,0,0,1,21,15Z"/></svg>' : ""}${unread[`g:${g.id}`] ? ` · <svg class="ic" viewBox="0 0 24 24" style="vertical-align:-3px"><path d="M20,2H4A2,2,0,0,0,2,4V22l4-4H20a2,2,0,0,0,2-2V4A2,2,0,0,0,20,2Z"/></svg>${unread[`g:${g.id}`]}` : ""}</small></div>`;
     d.onclick = () => selectGroup(g.id);
+    if (!isMobileUi()) d.oncontextmenu = (e) => { e.preventDefault(); openGroupModal(g); };
     box.appendChild(d);
   }
 }
@@ -961,27 +971,72 @@ export const mobileApi = {
   },
 };
 let editingGroup = null;
+let groupRows = []; // строки окна: { ip, ips, name, addr, ava, was — уже в группе, on — отмечен }
 function openGroupModal(g) {
   editingGroup = g?.id || null;
   $("#group-title").textContent = g ? "Изменить группу" : "Новая группа";
   $("#group-name").value = g?.name || "";
+  $("#group-search").value = "";
   groupAvatarEdit = g?.avatar || "";
   renderGroupAvatarPreview();
-  $("#group-del").classList.toggle("hidden", !g);
-  $("#group-leave").classList.toggle("hidden", !g);
-  const box = $("#group-members"); box.innerHTML = "";
-  const inG = new Set(g?.members || []);
-  for (const p of peers) {
-    const l = document.createElement("label");
-    l.innerHTML = `<input type="checkbox" data-ip="${esc(p.ip)}" ${inG.has(p.ip) ? "checked" : ""} /> ${esc(dispName(p))} <span class="muted">${esc(showAddr(liveAddr(p)))}</span>`;
-    box.appendChild(l);
+  $("#group-manage").classList.toggle("hidden", !g);
+  // у контакта бывает несколько адресов: в группе он может быть под любым из них
+  const members = new Set((g?.members || []).filter((m) => m !== myIp && !myIps.includes(m)));
+  groupRows = peers.map((p) => {
+    const had = peerAddrs(p).filter((a) => members.has(a));
+    had.forEach((a) => members.delete(a));
+    const same = p.name && p.nickname && p.name.toLowerCase() === p.nickname.toLowerCase();
+    return { ip: p.ip, ips: had, name: same ? p.nickname : dispName(p), addr: showAddr(liveAddr(p)), online: !!p.online, ava: avaHTML(p, "sm"), was: !!had.length, on: !!had.length };
+  });
+  for (const ip of members) { // участники, которых нет в контактах
+    groupRows.push({ ip, ips: [ip], name: showAddr(ip), addr: ip, unknown: true, ava: '<span class="ava sm off"><span>?</span></span>', was: true, on: true });
   }
-  if (!peers.length) box.innerHTML = `<div class="empty-hint">Нет контактов — сначала добавь.</div>`;
+  groupRows.sort((a, b) => Number(b.was) - Number(a.was) || Number(!!b.online) - Number(!!a.online) || a.name.localeCompare(b.name, "ru", { sensitivity: "base" }));
+  $("#group-search").classList.toggle("hidden", groupRows.length < 7);
+  renderGroupRows();
   $("#group-modal").classList.remove("hidden");
+  (g ? $("#group-cancel") : $("#group-name")).focus({ focusVisible: false });
 }
+function renderGroupRows() {
+  const box = $("#group-members"), q = $("#group-search").value.trim().toLowerCase();
+  box.innerHTML = "";
+  const list = groupRows.filter((r) => !q || r.name.toLowerCase().includes(q) || r.addr.toLowerCase().includes(q));
+  const part = (title, rows) => {
+    if (!rows.length) return;
+    const h = document.createElement("h3"); h.textContent = title;
+    const ul = document.createElement("div"); ul.className = "gm-list";
+    for (const r of rows) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "gm-row"; b.title = r.addr; b.setAttribute("role", "checkbox");
+      b.setAttribute("aria-checked", String(r.on));
+      b.innerHTML = `${r.ava}<span class="gm-who"><b data-no-i18n>${esc(r.name)}</b><small>${r.unknown ? "нет в контактах" : r.online ? "в сети" : "не в сети"}</small></span><i class="gm-check"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i>`;
+      b.onclick = () => { r.on = !r.on; b.setAttribute("aria-checked", String(r.on)); };
+      ul.appendChild(b);
+    }
+    box.append(h, ul);
+  };
+  part("В группе", list.filter((r) => r.was));
+  part(editingGroup ? "Добавить в группу" : "Кого добавить", list.filter((r) => !r.was));
+  if (!list.length) box.innerHTML = `<div class="empty-hint">${q ? "Ничего не найдено." : "Нет контактов — сначала добавь."}</div>`;
+  syncGroupSave();
+}
+function syncGroupSave() {
+  $("#group-save").textContent = editingGroup ? "Сохранить" : "Создать группу";
+  $("#group-save").disabled = !$("#group-name").value.trim();
+}
+$("#group-search").oninput = renderGroupRows;
 $("#group-cancel").onclick = () => $("#group-modal").classList.add("hidden");
+$("#group-modal").onkeydown = (e) => {
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); $("#group-cancel").click(); }
+  if (e.key === "Enter" && e.target.id === "group-name" && !e.isComposing) { e.preventDefault(); $("#group-save").click(); }
+};
 $("#btn-group-add").onclick = () => openGroupModal(null);
-$("#group-name").addEventListener("input", renderGroupAvatarPreview);
+$("#btn-group-edit").onclick = () => { const g = curGroup(); if (g) openGroupModal(g); };
+$("#conv-head").addEventListener("click", (e) => {
+  const g = isMobileUi() ? null : curGroup(); // на телефоне у шапки своё меню
+  if (g && e.target.closest("#conv-ava, .conv-meta")) openGroupModal(g);
+});
+$("#group-name").addEventListener("input", () => { renderGroupAvatarPreview(); syncGroupSave(); });
 $("#group-avatar-pick").onclick = async () => {
   try {
     const path = await invoke("pick_image");
@@ -993,25 +1048,27 @@ $("#group-avatar-pick").onclick = async () => {
 };
 $("#group-avatar-clear").onclick = () => { groupAvatarEdit = ""; renderGroupAvatarPreview(); };
 $("#group-save").onclick = async () => {
-  const name = $("#group-name").value.trim();
-  if (!name) return toast("Введи название", true);
-  const members = [...document.querySelectorAll("#group-members input:checked")].map((x) => x.dataset.ip);
+  const name = $("#group-name").value.trim(), save = $("#group-save");
+  if (!name || save.disabled) return;
+  save.disabled = true;
+  const id = editingGroup, rows = groupRows, avatar = groupAvatarEdit;
   try {
-    if (editingGroup) {
-      await invoke("rename_group", { id: editingGroup, name });
-      const cur = groups.find((g) => g.id === editingGroup);
-      const old = new Set(cur?.members || []);
-      for (const m of members.filter((x) => !old.has(x))) await invoke("group_add_member", { id: editingGroup, ip: m });
-      for (const m of [...old].filter((x) => !members.includes(x))) await invoke("group_remove_member", { id: editingGroup, ip: m });
-      if ((cur?.avatar || "") !== groupAvatarEdit) await invoke("set_group_avatar", { id: editingGroup, avatar: groupAvatarEdit });
+    if (id) {
+      const cur = groups.find((g) => g.id === id);
+      const renamed = cur?.name !== name, newAvatar = (cur?.avatar || "") !== avatar;
+      if (renamed) await invoke("rename_group", { id, name });
+      // меняем только тех, кого переключили: себя и незнакомых участников не трогаем
+      for (const r of rows.filter((x) => x.on && !x.was)) await invoke("group_add_member", { id, ip: r.ip });
+      for (const r of rows.filter((x) => !x.on && x.was)) for (const ip of r.ips) await invoke("group_remove_member", { id, ip });
+      if (newAvatar) await invoke("set_group_avatar", { id, avatar });
     } else {
-      const g = await invoke("create_group", { name, members });
-      editingGroup = g.id;
-      if (groupAvatarEdit) await invoke("set_group_avatar", { id: editingGroup, avatar: groupAvatarEdit });
+      const g = await invoke("create_group", { name, members: rows.filter((r) => r.on).map((r) => r.ip) });
+      if (avatar) await invoke("set_group_avatar", { id: g.id, avatar });
     }
-    groups = await invoke("get_groups"); normalizeGroups(); renderGroups();
-    $("#group-modal").classList.add("hidden"); toast("Группа сохранена <svg class='ic' viewBox='0 0 24 24'><path d='M9,16.17,4.83,12l-1.42,1.41L9,19,21,7l-1.41-1.41Z'/></svg>");
+    groups = await invoke("get_groups"); normalizeGroups(); renderGroups(); renderConv(); renderPeerCard();
+    $("#group-modal").classList.add("hidden"); toast("Группа сохранена");
   } catch (e) { toast("" + e, true); }
+  finally { syncGroupSave(); }
 };
 $("#group-del").onclick = async () => {
   if (!editingGroup) return;
@@ -1553,7 +1610,7 @@ function renderChat({ preserveScroll = false } = {}) {
   if (!list.length && !calls.length) {
     chatWindowFirstId = null; chatWindowStart = 0;
     if (!hint) pauseMediaIn(box);
-    if (!hint) box.innerHTML = `<div class="empty-hint">Это начало переписки с <b>${esc(title)}</b>. Сообщения идут напрямую или через твой сервер. <svg class="ic" viewBox="0 0 24 24"><path d="M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10,10-4.48,10-10S17.52,2,12,2Zm0,18c-4.41,0-8-3.59-8-8s3.59-8,8-8,8,3.59,8,8-3.59,8-8,8Z"/><path d="M12,6c-3.31,0-6,2.69-6,6s2.69,6,6,6,6-2.69,6-6-2.69-6-6-6Zm0,10c-2.21,0-4-1.79-4-4s1.79-4,4-4,4,1.79,4,4-1.79,4-4,4Z"/></svg></div>`;
+    if (!hint) box.innerHTML = !title ? '<div class="empty-hint">Выбери контакт слева, и здесь появится переписка.</div>' : `<div class="empty-hint">Это начало переписки с <b>${esc(title)}</b>. Сообщения идут напрямую или через твой сервер. <svg class="ic" viewBox="0 0 24 24"><path d="M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10,10-4.48,10-10S17.52,2,12,2Zm0,18c-4.41,0-8-3.59-8-8s3.59-8,8-8,8,3.59,8,8-3.59,8-8,8Z"/><path d="M12,6c-3.31,0-6,2.69-6,6s2.69,6,6,6,6-2.69,6-6-2.69-6-6-6Zm0,10c-2.21,0-4-1.79-4-4s1.79-4,4-4,4,1.79,4,4-1.79,4-4,4Z"/></svg></div>`;
     updateChatBottomButton();
     return;
   }
@@ -1847,6 +1904,7 @@ async function sendChat() {
   const inp = $("#chat-input"); const text = inp.value.trim();
   const images = pendingImages.slice();
   if (!text && !images.length && !pendingAudio) return;
+  if (selectedIp === TOUR_IP) return;
   if (!selectedIp && !selGroup) return toast("Сначала выбери контакт или группу", true);
   // голосовое забираем сразу: второй Enter не отправит его ещё раз,
   // а «Отменить» не удалит файл, пока он уходит
@@ -1889,7 +1947,7 @@ function makeMyNick() { return profile.nickname || settings?.device_name || "Я"
 
 let lastReadSent = "";
 function markDirectChatRead() {
-  if (!selectedIp || selGroup || document.hidden || !document.hasFocus() || settings?.read_receipts === false) return;
+  if (!selectedIp || selectedIp === TOUR_IP || selGroup || document.hidden || !document.hasFocus() || settings?.read_receipts === false) return;
   const latest = [...(chats[selectedIp] || [])].reverse().find((message) => !message.from_me);
   if (!latest || lastReadSent === `${selectedIp}:${latest.id}`) return;
   const marker = `${selectedIp}:${latest.id}`;
@@ -2496,12 +2554,15 @@ async function shrinkAvatar(dataUrl) {
   ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128);
   return c.toDataURL("image/jpeg", 0.85);
 }
+// выбрать картинку с диска и уменьшить до аватарки; "" — передумали
+async function chooseAvatar() {
+  const path = await invoke("pick_image");
+  return path ? shrinkAvatar(await invoke("read_image_dataurl", { path })) : "";
+}
 async function pickMyAvatar() {
   try {
-    const path = await invoke("pick_image");
-    if (!path) return;
-    const raw = await invoke("read_image_dataurl", { path });
-    const small = await shrinkAvatar(raw);
+    const small = await chooseAvatar();
+    if (!small) return;
     profile = await invoke("save_profile", { nickname: $("#set-nick").value.trim(), avatar: small });
     toast("Профиль разослан всем в сети <svg class='ic' viewBox='0 0 24 24'><path d='M9,16.17,4.83,12l-1.42,1.41L9,19,21,7l-1.41-1.41Z'/></svg>"); renderMyAvatar(); renderAll();
     $("#me-nick").textContent = profile.nickname || settings.device_name;
@@ -2510,10 +2571,8 @@ async function pickMyAvatar() {
 async function pickPeerAvatar() {
   if (!selectedIp) return;
   try {
-    const path = await invoke("pick_image");
-    if (!path) return;
-    const raw = await invoke("read_image_dataurl", { path });
-    const small = await shrinkAvatar(raw);
+    const small = await chooseAvatar();
+    if (!small) return;
     await invoke("set_peer_avatar", { ip: selectedIp, avatar: small });
     toast("Аватарка назначена"); peers = await invoke("get_peers"); renderAll();
   } catch (e) { toast(String(e), true); }
@@ -3353,7 +3412,7 @@ async function loadCallRows() {
 }
 // как зовут контакт, коротко: «Саня начал звонок»
 function callName(ip, fallback = "") {
-  const p = peers.find((x) => x.ip === ip || x.ips?.includes(ip));
+  const p = ip === TOUR_IP ? tourPeer : peers.find((x) => x.ip === ip || x.ips?.includes(ip));
   if (!p) return fallback || showAddr(ip);
   return (p.name && p.name !== p.ip ? p.name : p.nickname) || fallback || showAddr(p.ip);
 }
@@ -4439,7 +4498,7 @@ $("#cs-min").onclick = () => { callScreenOpen = false; renderCallScreen(); };
 // Иконки кнопок из набора System UI Line Icons (src/ui-icons.js): первая иконка
 // кнопки меняется на новую, текст и стрелка выбора остаются.
 const UI_STATIC_ICONS = [
-  ["#btn-details", "settings"], ["#btn-add", "user-add"], ["#btn-scan", "scan"], ["#btn-group-add", "users"],
+  ["#btn-details", "settings"], ["#btn-add", "user-add"], ["#btn-scan", "scan"], ["#btn-group-add", "users"], ["#btn-group-edit", "user-add"],
   ["#btn-clear-chat", "trash"], ["#btn-msg-search", "search"], ["#btn-search-global", "search"], ["#cs-search", null],
   ["#vb-cam", "camera"], ["#cs-cam", "camera"], ["#vb-watch", "watch"], ["#cs-yt", "watch"],
   ["#vb-browser", "browser"], ["#cs-browser", "browser"], ["#vb-screen", "cast"], ["#cs-screen", "cast"],
@@ -5558,21 +5617,115 @@ function openThemeGroup(id) {
   document.querySelectorAll("#sec-appearance .theme-group").forEach((d) => { d.open = d.id === id; });
   setTimeout(() => { accProgrammatic = false; }, 0);
 }
+// ---------- тестовый контакт на время обучения ----------
+// Живёт только в окне: в Rust, на диск и в сеть не попадает.
+let beforeTour = null;
+const calmMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+async function addTourContact() {
+  if (tourPeer) return;
+  const say = (ru, en) => (uiLang === "ru" ? ru : en), now = Date.now();
+  const m = (id, mine, min, text) => ({
+    id, peer: TOUR_IP, from_me: mine, from_nick: mine ? profile.nickname || settings.device_name : say("Тестовый друг", "Test friend"), text,
+    ts: new Date(now - min * 60000).toLocaleTimeString(uiLang === "ru" ? "ru-RU" : "en-GB", { hour: "2-digit", minute: "2-digit" }),
+    sent_at: now - min * 60000, image: "", images: [], audio: "", status: mine ? "delivered" : "", delivered_to: [], reply_to: "", edited_at: 0, reactions: [],
+  });
+  const call = (id, min, direction, status, durationSecs = 0) => ({ id, startedAt: now - min * 60000, durationSecs, direction, status, peer: TOUR_IP, chat: TOUR_IP, group: false, participants: [], starter: "" });
+  beforeTour = { ip: selectedIp, group: selGroup };
+  tourPeer = {
+    ip: TOUR_IP, ips: [TOUR_IP], name: say("Тестовый друг", "Test friend"), nickname: "", avatar: "", custom_avatar: "", trusted: false, online: true, ping_ms: 12, state: "idle", detail: "",
+    activity: { kind: "game", name: "Minecraft", icon: "", started: now - 25 * 60000 },
+  };
+  chats[TOUR_IP] = [
+    m("tour-1", false, 14, say("Привет! Я тестовый друг, на мне удобно всё посмотреть", "Hi! I'm a test friend, here so you can look around")),
+    m("tour-2", true, 13, say("О, а так выглядят мои сообщения", "Oh, so this is how my messages look")),
+    m("tour-3", false, 3, say("Ага. После обучения я исчезну, а сюда придут твои настоящие друзья", "Yep. I'll disappear after the tour, and your real friends will show up here")),
+  ];
+  callRows.push(call("tour-c1", 10, "incoming", "missed"), call("tour-c2", 9, "outgoing", "completed", 312));
+  callRows.sort((a, b) => a.startedAt - b.startedAt);
+  await selectPeer(TOUR_IP);
+  if (calmMotion()) return;
+  const how = (delay) => ({ duration: 520, delay, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" });
+  $(`#contact-list [data-ip="${TOUR_IP}"]`)?.animate([{ opacity: 0, transform: "translateY(-14px) scale(.94)" }, { opacity: 1, transform: "none" }], how(0));
+  [...$("#messages").children].forEach((el, i) => el.animate([{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], how(160 + i * 90)));
+}
+// строка рассыпается слева направо на пылинки, остальные контакты подтягиваются
+async function dissolve(el) {
+  const r = el.getBoundingClientRect(), pad = 70, scale = devicePixelRatio || 1, wipe = 620, life = 560;
+  const c = document.createElement("canvas"), x = c.getContext("2d"), css = getComputedStyle(document.documentElement);
+  const colors = ["--accent", "--text", "--muted"].map((v) => css.getPropertyValue(v).trim() || "#fff");
+  c.className = "tour-dust";
+  c.width = (r.width + pad * 2) * scale; c.height = (r.height + pad * 2) * scale;
+  Object.assign(c.style, { left: r.left - pad + "px", top: r.top - pad + "px", width: r.width + pad * 2 + "px", height: r.height + pad * 2 + "px" });
+  document.body.appendChild(c);
+  const dots = Array.from({ length: 420 }, () => {
+    const k = Math.random();
+    return { x: pad + k * r.width, y: pad + Math.random() * r.height, from: k * wipe, dx: 12 + Math.random() * 46, dy: -8 - Math.random() * 42, s: .7 + Math.random() * 1.5, color: colors[Math.floor(Math.random() * 3)] };
+  });
+  const start = performance.now();
+  (function draw() {
+    if (!c.isConnected) return;
+    const time = performance.now() - start;
+    x.setTransform(scale, 0, 0, scale, 0, 0); x.clearRect(0, 0, c.width, c.height);
+    for (const d of dots) {
+      const k = (time - d.from) / life;
+      if (k < 0 || k > 1) continue;
+      x.globalAlpha = (1 - k) * .9; x.fillStyle = d.color;
+      x.beginPath(); x.arc(d.x + d.dx * k, d.y + d.dy * k * k, d.s, 0, 7); x.fill();
+    }
+    requestAnimationFrame(draw);
+  })();
+  el.animate([{ clipPath: "inset(0 0 0 0)" }, { clipPath: "inset(0 0 0 100%)" }], { duration: wipe, fill: "forwards" });
+  // ждём по таймеру: в свёрнутом окне кадры и анимации стоят
+  await new Promise((done) => setTimeout(done, wipe));
+  el.style.overflow = "hidden"; el.style.boxSizing = "border-box";
+  el.animate([{ height: r.height + "px" }, { height: 0, paddingTop: 0, paddingBottom: 0, marginTop: 0, marginBottom: 0, borderWidth: 0 }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
+  await new Promise((done) => setTimeout(done, life));
+  c.remove();
+}
+async function removeTourContact() {
+  if (!tourPeer) return;
+  const row = $(`#contact-list [data-ip="${TOUR_IP}"]`);
+  if (row && !calmMotion() && !document.hidden) {
+    if (selectedIp === TOUR_IP) [...$("#messages").children].reverse().forEach((el, i) => el.animate(
+      [{ opacity: 1, transform: "none", filter: "none" }, { opacity: 0, transform: "translateY(-12px)", filter: "blur(6px)" }],
+      { duration: 360, delay: i * 70, easing: "ease-in", fill: "forwards" }));
+    await dissolve(row);
+  }
+  tourPeer = null; delete chats[TOUR_IP]; delete unread[TOUR_IP];
+  callRows = callRows.filter((r) => r.chat !== TOUR_IP);
+  const was = beforeTour; beforeTour = null;
+  if (selectedIp !== TOUR_IP) { renderAll(); return; } // за время обучения открыли другой чат
+  if (was?.group && groups.some((g) => g.id === was.group)) return selectGroup(was.group);
+  const next = peers.find((p) => p.ip === was?.ip) || peers[0];
+  if (next) return selectPeer(next.ip);
+  closeChat();
+}
 async function startTour() {
   tourState("go");
   closeSettings();
-  await runTour({
-    lang: uiLang, nick: profile.nickname || "",
-    saveNick: async (nickname) => {
-      try {
-        profile = await invoke("save_profile", { nickname, avatar: profile.avatar || "" });
-        $("#me-nick").textContent = profile.nickname || settings.device_name;
-        $("#set-nick").value = profile.nickname || "";
-        renderMyAvatar();
-      } catch (e) { toast("" + e, true); }
-    },
-    actions: { openSettings: openSettingsAt, openTheme: openThemeGroup, closeSettings },
-  });
+  try {
+    await runTour({
+      lang: uiLang, nick: profile.nickname || "", avatar: safeImg(profile.avatar),
+      saveNick: async (nickname) => {
+        try {
+          profile = await invoke("save_profile", { nickname, avatar: profile.avatar || "" });
+          $("#me-nick").textContent = profile.nickname || settings.device_name;
+          $("#set-nick").value = profile.nickname || "";
+          renderMyAvatar();
+        } catch (e) { toast("" + e, true); }
+      },
+      pickAvatar: async () => {
+        try {
+          const avatar = await chooseAvatar();
+          if (!avatar) return "";
+          profile = await invoke("save_profile", { nickname: profile.nickname || "", avatar });
+          renderMyAvatar();
+          return safeImg(avatar);
+        } catch (e) { toast("" + e, true); return ""; }
+      },
+      actions: { openSettings: openSettingsAt, openTheme: openThemeGroup, closeSettings, addContact: addTourContact },
+    });
+  } finally { await removeTourContact(); }
   tourState("done");
 }
 async function firstRun() {
@@ -5735,7 +5888,7 @@ function renderCurrentTyping() { renderTypingBadge(curKey()); }
 
 $("#chat-input").addEventListener("input", () => {
   // эмитим «печатает» не чаще раза в 2.5с, только когда есть контакт/группа
-  if (!selectedIp && !selGroup) return;
+  if ((!selectedIp && !selGroup) || selectedIp === TOUR_IP) return;
   const now = Date.now();
   if (now - typingLastSent < 2500) return;
   const inp = $("#chat-input");
@@ -6712,6 +6865,7 @@ function dropOnChat(pos) {
 try {
   await listen("tauri://drag-drop", async (e) => {
     const paths = e.payload?.paths || [];
+    if (selectedIp === TOUR_IP) return toast("Это тестовый контакт: файл никуда не отправлен");
     if (!selectedIp && !selGroup) return toast("Сначала выбери контакт или группу", true);
     if (!paths.length) return;
     const onChat = dropOnChat(e.payload?.position);

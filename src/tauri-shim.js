@@ -43,7 +43,7 @@ export async function invoke(cmd, args = {}) {
     case "set_peer_avatar": return;
     case "get_my_ips": return ["26.0.0.1 (демо)"];
     case "get_my_adapters": return [{ name: "Radmin VPN (демо)", ip: "26.0.0.1", prefix: 24, up: true }, { name: "Ethernet (демо)", ip: "192.168.1.10", prefix: 24, up: true }];
-    case "get_peers": return demoPeers();
+    case "get_peers": return DEMO_EMPTY ? [] : demoPeers();
     case "add_peer": return { ip: args.ip, name: args.name || args.ip };
     case "rename_peer": case "remove_peer": return;
     case "toggle_trust": return true;
@@ -60,7 +60,7 @@ export async function invoke(cmd, args = {}) {
     case "send_chat": throw "демо-режим: запусти приложение";
     case "chat_edit": case "chat_react": case "chat_typing": return;
     case "get_groups": return DEMO_GROUP ? [{ id: "demo", name: L("Команда", "Squad"), avatar: "", members: ["26.0.0.2", "26.0.0.3", "26.0.0.4"] }] : [];
-    case "get_call_history": return demoCalls();
+    case "get_call_history": return DEMO_EMPTY ? [] : demoCalls();
     case "save_chat_image": throw "демо-режим: запусти приложение";
     case "create_group": case "send_group_chat": throw "демо-режим: запусти приложение";
     case "rename_group": case "delete_group": case "leave_group": case "group_add_member": case "group_remove_member": return;
@@ -149,6 +149,7 @@ function demoPeer(ip, name, nickname, online, state = "idle", ping = 18, activit
   };
 }
 // index.html?demo-group — группа, в которую можно зайти
+const DEMO_EMPTY = /[?&]empty/.test(location.search); // index.html?empty — новичок без контактов
 const DEMO_GROUP = /[?&]demo-group/.test(location.search);
 function demoCalls() {
   const ago = (min) => Date.now() - min * 60000;
