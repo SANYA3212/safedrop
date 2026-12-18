@@ -142,8 +142,8 @@ function msgAuthor(m) {
   if (m.from_me) return makeMyNick();
   const nick = m.from_nick || "?", key = m.peer || "";
   let p = key === TOUR_IP ? tourPeer : peers.find((x) => (m.from_ip && peerAddrs(x).includes(m.from_ip)) || x.ip === key);
-  if (!p && key.startsWith("g:")) {
-    // старые сообщения группы — без адреса: по нику, если он там один такой
+  if (!p && !m.from_ip && key.startsWith("g:")) {
+    // только старые сообщения без адреса: ник может взять кто угодно
     const g = groups.find((x) => `g:${x.id}` === key);
     const same = peers.filter((x) => x.nickname === m.from_nick && g?.members.some((a) => peerAddrs(x).includes(a)));
     if (same.length === 1) p = same[0];
