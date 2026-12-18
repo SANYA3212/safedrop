@@ -291,6 +291,7 @@ function hexA(hex, a) {
 const BG_VIDEO_EXT = /\.(mp4|m4v|webm|mov|mkv)$/i;
 function isBgVideo(path) { return BG_VIDEO_EXT.test(path || ""); }
 let bgVideoSync = 0;
+let memLow = false; // WebView2 сейчас в режиме «меньше памяти» (set_memory_low)
 function setBgVideo(path) {
   let v = $("#bg-video");
   if (!path) {
@@ -326,6 +327,11 @@ async function syncBgVideo() {
   if (gen !== bgVideoSync) return;
   const gone = document.hidden || hidden;
   setUiHidden(gone, gone || (!!fullscreen && !focused));
+  // свёрнуто/в трее и нет звонка или показа экрана — WebView2 урезает память
+  try {
+    const low = gone && !inVoice() && !voiceStarting && !Object.keys(myShares).length;
+    if (low !== memLow && !isDemo) { memLow = low; invoke("set_memory_low", { low }).catch(() => {}); }
+  } catch {}
   const v = $("#bg-video");
   if (!v) return;
   if (uiPaused) { if (!v.paused) v.pause(); }
@@ -760,6 +766,7 @@ function renderContacts() {
 function sel() { return tourPeer && selectedIp === TOUR_IP ? tourPeer : peers.find((p) => p.ip === selectedIp) || null; }
 async function selectPeer(ip) {
   if (curKey() !== ip) resetChatWindow();
+  trimChatCache(ip);
   selectedIp = ip; selGroup = null; unread[ip] = 0;
   setReply(null);
   hideChatSearch();
@@ -946,6 +953,7 @@ function renderGroups() {
 }
 async function selectGroup(id) {
   if (curKey() !== `g:${id}`) resetChatWindow();
+  trimChatCache(`g:${id}`);
   selGroup = id; selectedIp = null; unread[`g:${id}`] = 0;
   setReply(null);
   hideChatSearch();
@@ -1146,6 +1154,16 @@ document.addEventListener("click", (e) => {
 const playingYt = new Set(); // ютубы, которые уже смотрим — не сбрасывать
 function ytFrameHTML(id, autoplay) {
   return `<iframe class="yt-frame" src="https://www.youtube-nocookie.com/embed/${id}?autoplay=${autoplay ? 1 : 0}&rel=0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`;
+}
+// История чата приходит целиком, с картинками в base64 (до 700 КБ каждая).
+// Раньше каждый открытый чат оставался в памяти до перезапуска. Чат при
+// открытии всё равно грузится заново, поэтому храним только открытый и чат
+// текущего звонка (его показывает панель «Смотреть вместе»).
+function trimChatCache(keep) {
+  const call = wtChatKey();
+  for (const k of Object.keys(chats)) {
+    if (k !== keep && k !== call && k !== TOUR_IP) delete chats[k];
+  }
 }
 function pushMsg(m) {
   if (!m || seenIds.has(m.id)) return false; // дубль — игнор
@@ -1876,6 +1894,8 @@ $("#btn-search-global").onclick = () => {
 };
 function closeSearchModal() {
   $("#search-modal")?.classList.add("hidden");
+  // копия всех чатов с картинками нужна только для поиска (при открытии всё равно грузится заново)
+  allChatsCache = null; allChatsLoading = null;
 }
 $("#search-all-close").onclick = closeSearchModal;
 $("#search-modal").addEventListener("click", (e) => { if (e.target.id === "search-modal") closeSearchModal(); });
@@ -8622,9 +8642,25 @@ function wtRetryPlayer() {
   wtEnsureApi();
 }
 
+// Плеер YouTube — отдельный процесс WebView2 (~60–100 МБ) и таймер раз в
+// полсекунды. После звонка он не нужен: убираем целиком, следующий
+// «Смотреть вместе» создаст его заново (как «Повторить» в wtRetryPlayer).
+function wtDisposePlayer() {
+  if (wtState.uiTimer) { clearInterval(wtState.uiTimer); wtState.uiTimer = null; }
+  if (wtState.readyTimer) { clearTimeout(wtState.readyTimer); wtState.readyTimer = null; }
+  if (wtState.apiPoll) { clearInterval(wtState.apiPoll); wtState.apiPoll = null; }
+  const p = wtState.player;
+  wtState.player = null; wtState.playerReady = false; wtState.apiStarted = false;
+  if (p) { try { p.destroy?.(); } catch {} }
+  // destroy() убирает iframe вместе с местом под плеер — вернуть пустое место
+  const box = wtQ("yt-player-box");
+  if (box && !wtQ("yt-player")) { const d = document.createElement("div"); d.id = "yt-player"; box.replaceChildren(d); }
+}
+
 function wtEndCall() {
   wtChatUnread = 0; wtChatBadge();
   try { wtState.player?.stopVideo(); } catch {}
+  wtDisposePlayer();
   wtCloseMe(true);
   wtClearSession();
   wtState.seen = {}; wtState.lastAt = {};
