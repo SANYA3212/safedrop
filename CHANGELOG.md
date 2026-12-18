@@ -6,6 +6,8 @@
 
 ## [Не выпущено]
 
+## [0.3.51] — 2026-12-18
+
 ### Добавлено
 - Картинку из чата можно скопировать или сохранить: правой кнопкой по ней или кнопками вверху, когда она открыта на весь экран.
 - При первом запуске SafeDrop спрашивает язык и показывает короткое обучение с живыми картинками и подсказками у кнопок: что где находится, куда нажимать и где менять тему, фон, цвета, экран звонка и звуки. Пройти его ещё раз можно в «Настройки → Язык».
@@ -29,6 +31,21 @@
 - При сохранении группы, созданной другом, можно было случайно выйти из неё самому и убрать участников, которых нет в твоих контактах.
 - Камера больше не включается при каждом открытии настроек, только в разделе «Звонки», где видно её картинку.
 - Кнопка «Копировать» у открытой картинки не работала с картинками JPEG, а в чате они почти все такие.
+
+### English
+- **First-run tour.** SafeDrop asks for your language, then shows you around: where things are, how to write, call and send files, and where to change the theme, background, colors and sounds. A test friend appears for the tour and disappears at the end. You can choose your profile picture right there. To take the tour again, open **Settings → Language**.
+- **Calls in the chat.** Finished calls are green; missed, declined and unanswered ones are red. You can see who called and how long it lasted. The separate call history in Settings is gone, and old entries have moved to the chats.
+- **Group calls.** You can see who is in the call before you join, with a **Join** button above the chat.
+- **One-minute ringing.** If nobody answers within a minute, the call stops and the other person gets a missed call notification. In a group call, anyone who didn't answer is dropped from the call.
+- **Pictures.** Copy or save a picture straight from the chat: right-click it, or use the buttons at the top when it is open.
+- **Rename a contact** with the pencil that appears when you point at the contact or open the chat. Only you see the new name.
+- **Hide a game or an app** from friends in **Settings → Profile → Status**.
+- **New group window.** You can add people to an existing group with the button at the top of its chat.
+- Fixed: contacts showed two names at once. Now you see the name you gave them, or their own nickname if you didn't give one.
+- Fixed: on a computer there was no way to rename a contact or add people to an existing group.
+- Fixed: saving a group made by a friend could make you leave it and remove members who are not in your contacts.
+- Fixed: the camera turned on every time you opened Settings. Now it only turns on in the **Calls** section.
+- Fixed: the **Copy** button didn't work with JPEG pictures.
 
 ## [0.3.50] — 2026-12-17
 
