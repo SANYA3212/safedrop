@@ -5,6 +5,7 @@ export const EN = {
 "Идёт звонок в группе": "Call in progress in",
 "звонок": "call",
 "В группе": "In the group",
+"Групп нет. Создай кнопкой": "No groups. Create one with",
 "Выбери контакт слева, и здесь появится переписка.": "Pick a contact on the left and your chat will show up here.",
 "Добавить в группу": "Add to the group",
 "Кого добавить": "Who to add",

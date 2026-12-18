@@ -708,7 +708,7 @@ function renderContacts() {
   $("#cnt-online").textContent = peers.length ? `${on} в сети` : "";
   if (!list.length) {
     box.innerHTML = peers.length ? `<div class="empty-hint">Ничего не найдено.</div>`
-      : `<div class="empty-hint"><b>Пока пусто.</b><br>1. Нажми <svg class="ic" viewBox="0 0 24 24"><circle cx="10" cy="10" r="8"/><path d="M21.71,21.71a1,1,0,0,1-1.42,0L15.61,17A8.67,8.67,0,0,0,17,15.61l4.68,4.68A1,1,0,0,1,21.71,21.71Z"/></svg> — автоскан сети Radmin добавит всех.<br>2. Или <svg class="ic" viewBox="0 0 24 24"><path d="M19,11H13V5a1,1,0,0,0-2,0v6H5a1,1,0,0,0,0,2h6v6a1,1,0,0,0,2,0V13h6a1,1,0,0,0,0-2Z"/></svg> и введи IP вручную (26.x.x.x).<br>Контакты сохраняются автоматически.</div>`;
+      : `<div class="empty-hint"><b>Пока пусто.</b><br>1. Нажми ${uiIcon("scan")} — автоскан сети Radmin добавит всех.<br>2. Или ${uiIcon("user-add")} и введи IP вручную (26.x.x.x).<br>Контакты сохраняются автоматически.</div>`;
     return;
   }
   box.querySelector(".empty-hint")?.remove();
@@ -906,7 +906,7 @@ function renderGroups() {
   if (signature === groupsSignature) return;
   groupsSignature = signature;
   box.innerHTML = "";
-  if (!list.length) { box.innerHTML = `<div class="empty-hint">Групп нет. Создай кнопкой +.</div>`; return; }
+  if (!list.length) { box.innerHTML = `<div class="empty-hint">Групп нет. Создай кнопкой ${uiIcon("users")}</div>`; return; }
   for (const g of list) {
     const on = g.members.filter((m) => peers.find((p) => p.ip === m)?.online).length;
     const live = groupCall?.id === g.id ? null : liveGroupCall(g.id);
@@ -1610,7 +1610,7 @@ function renderChat({ preserveScroll = false } = {}) {
   if (!list.length && !calls.length) {
     chatWindowFirstId = null; chatWindowStart = 0;
     if (!hint) pauseMediaIn(box);
-    if (!hint) box.innerHTML = !title ? '<div class="empty-hint">Выбери контакт слева, и здесь появится переписка.</div>' : `<div class="empty-hint">Это начало переписки с <b>${esc(title)}</b>. Сообщения идут напрямую или через твой сервер. <svg class="ic" viewBox="0 0 24 24"><path d="M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10,10-4.48,10-10S17.52,2,12,2Zm0,18c-4.41,0-8-3.59-8-8s3.59-8,8-8,8,3.59,8,8-3.59,8-8,8Z"/><path d="M12,6c-3.31,0-6,2.69-6,6s2.69,6,6,6,6-2.69,6-6-2.69-6-6-6Zm0,10c-2.21,0-4-1.79-4-4s1.79-4,4-4,4,1.79,4,4-1.79,4-4,4Z"/></svg></div>`;
+    if (!hint) box.innerHTML = !title ? '<div class="empty-hint">Выбери контакт слева, и здесь появится переписка.</div>' : `<div class="empty-hint">Это начало переписки с <b>${esc(title)}</b>. Сообщения идут напрямую или через твой сервер.</div>`;
     updateChatBottomButton();
     return;
   }
