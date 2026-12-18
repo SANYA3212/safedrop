@@ -161,6 +161,12 @@ impl NoDialog {
     pub fn pick_folder(self) -> Option<PathBuf> {
         None
     }
+    pub fn set_file_name(self, _: &str) -> Self {
+        self
+    }
+    pub fn save_file(self) -> Option<PathBuf> {
+        None
+    }
 }
 
 // ---------- файлы для отправки ----------

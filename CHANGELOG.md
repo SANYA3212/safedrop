@@ -7,7 +7,6 @@
 ## [Не выпущено]
 
 ### Добавлено
-- В README подробный список всего, что умеет SafeDrop: файлы, чат, группы, звонки, связь, оформление и остальное. По-английски и по-русски.
 - Android: всё из версии 0.3.48 для Windows — английский интерфейс (по умолчанию) с выбором языка, новые иконки, один автоматический режим связи, голосовые и видео без вопроса «принять?», защита 0.3.46. Телефонный интерфейс тоже переведён: экран входа, сканер QR, звонок поверх блокировки, системные окна (вопросы «Выйти?», «Войти в аккаунт компьютера?»), а уведомления Android — «SafeDrop на связи», входящий и пропущенный звонок, показ экрана — следуют той же настройке «Язык».
 - Android: иконка приложения — щит SafeDrop из основной ветки (вместо стандартной иконки Tauri), с отступами под круглые и «капельные» иконки лаунчеров; значок уведомлений — тот же щит силуэтом.
 - README ветки android-beta: что такое SafeDrop для Android, установка APK, вход по QR-коду или коду с компьютера, звонки на закрытый телефон (и настройки Xiaomi), сборка — по-английски и по-русски, со скриншотами телефона.
@@ -17,10 +16,82 @@
 - Android: звонок на телефоне не замолкал, когда трубку взяли на ПК (особенно если SafeDrop на телефоне был смахнут — тогда звонил «сторож», а ему никто не сообщал об ответе). Теперь и звонящий, получив ответ, и свой ПК, ответив или отклонив, говорят телефону «хватит звонить» через сервер — сторож замолкает без «пропущенного». Второй путь работает, даже если у звонящего старая версия.
 - Android: телефон сам открывал случайный чат. На ПК SafeDrop без выбранного чата показывает первый контакт, а на телефоне этот же автовыбор срабатывал при каждом обновлении контактов, и телефонный интерфейс открывал этот чат. На телефоне автовыбора больше нет: чат открывается только нажатием.
 - Автопроверка на GitHub иногда падала на тесте хранилища чатов («остатки старого chats.json доливаются в новые файлы»): этот тест писал через общее для всех тестов хранилище, и при одновременном запуске соседний тест сбивал ему запись. Теперь у каждого теста своё хранилище. В самом приложении ничего не меняется.
-- В README вернулись значки вверху: версия, Windows, Tauri, Rust и лицензия.
 
 ### Безопасность
 - Android: после звонка с заблокированного телефона SafeDrop оставался поверх экрана блокировки — можно было открыть любой чат и писать без разблокировки (в том числе нажав на уведомление о сообщении). Теперь поверх блокировки виден только звонок и полоска «Телефон заблокирован — Разблокировать» (отпечаток / код), а когда звонка нет, окно сразу уходит под блокировку.
+
+## [0.3.51] — 2026-12-18
+
+### Добавлено
+- Картинку из чата можно скопировать или сохранить: правой кнопкой по ней или кнопками вверху, когда она открыта на весь экран.
+- При первом запуске SafeDrop спрашивает язык и показывает короткое обучение с живыми картинками и подсказками у кнопок: что где находится, куда нажимать и где менять тему, фон, цвета, экран звонка и звуки. Пройти его ещё раз можно в «Настройки → Язык».
+- Звонки видны прямо в чате: завершённый зелёным, а пропущенный, отклонённый и без ответа красным. Видно, кто начал звонок и сколько он длился. Отдельной истории звонков в настройках больше нет, старые записи перешли в чаты.
+- Если в группе идёт звонок, над чатом видно, кто в нём сейчас, даже если ты ещё не вошёл. Там же кнопка «Присоединиться».
+- Если трубку не взяли за минуту, звонок прекращается, а тому, кому звонили, приходит уведомление о пропущенном. Из группового звонка такой человек пропадает. Вошёл участник или вышел, это видно сразу.
+- Звонок, пришедший, пока ты говоришь с другим, тоже попадает в пропущенные.
+- На время обучения появляется тестовый друг с перепиской и звонками, чтобы было на чём показать чат, даже если контактов ещё нет. В конце он рассыпается и исчезает.
+- В обучении можно сразу выбрать аватарку.
+- Контакт можно переименовать карандашом: он появляется, когда наводишь мышку на контакт или открываешь чат с ним. Новое имя видно только тебе.
+- Отдельную игру или программу можно скрыть от друзей: «Настройки → Профиль → Статус». Туда же ведёт нажатие на игру под своим ником. Если запущено несколько игр, друзья увидят ту, которую ты не скрывал.
+- Новое окно группы: аватарка, название и список людей с отметками. Людей в уже созданную группу можно добавить кнопкой вверху её чата, нажатием на её название или правой кнопкой по группе.
+
+### Исправлено
+- У контактов показывалось сразу два ника. Теперь один: имя, которое ты задал, а если не задавал, то ник друга. То же имя стоит в чате, уведомлениях и звонках. Сотри своё имя, и вернётся ник друга.
+- Имя компьютера друга больше не подставляется вместо его ника.
+- Участник группы, которого нет у тебя в контактах, не может показаться под именем твоего друга, взяв его ник.
+- Переименовать друга на компьютере было нельзя: кнопка пропала вместе со старой панелью.
+- В подсказках пустого списка контактов и групп были старые значки, теперь они такие же, как на кнопках.
+- В существующую группу нельзя было добавить участника: на компьютере пропала кнопка.
+- При сохранении группы, созданной другом, можно было случайно выйти из неё самому и убрать участников, которых нет в твоих контактах.
+- Камера больше не включается при каждом открытии настроек, только в разделе «Звонки», где видно её картинку.
+- Кнопка «Копировать» у открытой картинки не работала с картинками JPEG, а в чате они почти все такие.
+
+### English
+- **First-run tour.** SafeDrop asks for your language, then shows you around: where things are, how to write, call and send files, and where to change the theme, background, colors and sounds. A test friend appears for the tour and disappears at the end. You can choose your profile picture right there. To take the tour again, open **Settings → Language**.
+- **Calls in the chat.** Finished calls are green; missed, declined and unanswered ones are red. You can see who called and how long it lasted. The separate call history in Settings is gone, and old entries have moved to the chats.
+- **Group calls.** You can see who is in the call before you join, with a **Join** button above the chat.
+- **One-minute ringing.** If nobody answers within a minute, the call stops and the other person gets a missed call notification. In a group call, anyone who didn't answer is dropped from the call.
+- **Pictures.** Copy or save a picture straight from the chat: right-click it, or use the buttons at the top when it is open.
+- **Rename a contact** with the pencil that appears when you point at the contact or open the chat. Only you see the new name.
+- **Hide a game or an app** from friends in **Settings → Profile → Status**.
+- **New group window.** You can add people to an existing group with the button at the top of its chat.
+- Fixed: contacts showed two names at once. Now you see the name you gave them, or their own nickname if you didn't give one.
+- Fixed: on a computer there was no way to rename a contact or add people to an existing group.
+- Fixed: saving a group made by a friend could make you leave it and remove members who are not in your contacts.
+- Fixed: the camera turned on every time you opened Settings. Now it only turns on in the **Calls** section.
+- Fixed: the **Copy** button didn't work with JPEG pictures.
+
+## [0.3.50] — 2026-12-17
+
+### Исправлено
+- В 0.3.49 статус «во что играю» не уходил друзьям, а внизу время от времени всплывала ошибка «isPhoneUi is not defined». Из-за неё же каждые 15 секунд не отправлялся и обычный статус («в звонке», «показывает экран»).
+
+### Изменено
+- Код сервера разложен по файлам поменьше: запуск, настройки, ключи и TLS, список подключённых, соединения, ограничения, тесты. Раньше почти всё было в одном файле на 1300 строк. Сервер работает так же, обновлять его не обязательно.
+
+### English
+- Friends can now see what game you are playing. In 0.3.49 the status was never sent, and the error "isPhoneUi is not defined" kept popping up.
+- "In a call" and "sharing the screen" reach your friends again. The same error was blocking them.
+- The server code is split into smaller files. The server works the same, so there is no need to update it.
+
+## [0.3.49] — 2026-12-12
+
+### Добавлено
+- Под именем контакта видно, во что он играет: иконка, название и сколько игра уже запущена. Раньше там были пинг и ключ сервера, они остались в карточке контакта и в шапке чата.
+- Своя игра видна внизу слева, под твоим ником.
+- SafeDrop узнаёт игры из Steam и Epic и те, что знает сама Windows. Другие программы не показываются.
+- Игру видят только доверенные контакты (со звёздочкой). Выключить можно в «Настройки → Профиль → Статус». Чтобы видеть игры друг друга, обновиться нужно обоим.
+- В README подробный список всего, что умеет SafeDrop: файлы, чат, группы, звонки, связь, оформление и остальное. По-английски и по-русски. Заодно исправлено описание голосовых: на компьютере кнопку микрофона нажимают, а не держат.
+
+### Исправлено
+- В README вернулись значки вверху: версия, Windows, Tauri, Rust и лицензия.
+
+### English
+- You can see what a contact is playing right under their name: the icon, the name and how long the game has been running. The ping and server key that used to be there are still in the contact card and the chat header.
+- Your own game is shown at the bottom left, under your nickname.
+- SafeDrop recognizes games from Steam and Epic and the ones Windows knows about. Other programs are not shown.
+- Only trusted contacts (with a star) see your game. You can turn it off in **Settings → Profile → Status**. Both of you need this version to see each other's games.
+- README: a full list of features in English and Russian, and the badges are back at the top.
 
 ## [0.3.48] — 2026-12-11
 

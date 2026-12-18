@@ -292,6 +292,10 @@ pub struct Settings {
     #[serde(default = "def_true")]
     pub read_receipts: bool,
     #[serde(default = "def_true")]
+    pub share_game: bool, // во что играю — под моим именем у доверенных контактов
+    #[serde(default)]
+    pub hidden_games: Vec<String>, // эти игры и программы друзьям не показывать
+    #[serde(default = "def_true")]
     pub duck_media: bool, // quieter YouTube/browser video while someone in the call talks
     #[serde(default = "def_duck_level")]
     pub duck_level: u8, // % of the normal video volume while ducked
@@ -416,6 +420,8 @@ impl Default for Settings {
             udp_port: def_udp_port(),
             show_typing: true,
             read_receipts: true,
+            share_game: true,
+            hidden_games: Vec::new(),
             duck_media: true,
             duck_level: 30,
             scan_adapters: Vec::new(),
@@ -430,7 +436,11 @@ impl Default for Settings {
 pub struct Peer {
     pub ip: String,
     #[serde(default)]
-    pub name: String, // local alias (rename)
+    pub name: String, // имя, которое задал я; не задано — здесь адрес (= ip)
+    /// Имя компьютера из hello. До 0.3.51 оно записывалось в `name` и выглядело
+    /// так, будто имя задал пользователь.
+    #[serde(default)]
+    pub device: String,
     #[serde(default)]
     pub nickname: String, // synced nickname from peer
     #[serde(default)]
@@ -461,6 +471,9 @@ pub struct Peer {
     pub state: String, // idle | incall | sharing | incall+sharing
     #[serde(default)]
     pub detail: String, // e.g. who they're calling / group name
+    /// Во что играет (см. activity.rs).
+    #[serde(default)]
+    pub activity: crate::activity::Activity,
     #[serde(default)]
     pub ips: Vec<String>, // all known addresses of this contact (primary = ip)
 }
@@ -472,6 +485,35 @@ impl Peer {
             return self.custom_avatar.clone();
         }
         self.avatar.clone()
+    }
+
+    /// Имя, которое задал я. Пусто — не задавал.
+    pub fn alias(&self) -> &str {
+        if self.name == self.ip { "" } else { self.name.trim() }
+    }
+
+    /// Как показывать контакт: моё имя, иначе его ник, иначе имя компьютера.
+    pub fn display_name(&self) -> String {
+        [self.alias(), self.nickname.trim(), self.device.trim(), &self.ip]
+            .into_iter().find(|s| !s.is_empty()).unwrap_or_default().to_string()
+    }
+
+    /// Имя от пользователя; пустое — снова показывать ник друга.
+    pub fn rename(&mut self, name: &str) {
+        let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+        self.name = if name.trim().is_empty() { self.ip.clone() } else { name.trim().to_string() };
+    }
+
+    /// Пришло имя компьютера (вызывать до смены ника). Первый раз заодно
+    /// убирает из `name` то, что туда записала старая версия, а не пользователь.
+    pub fn learn_device(&mut self, device: &str, nickname: &str) {
+        let device: String = device.trim().chars().filter(|c| !c.is_control()).take(64).collect();
+        if self.device.is_empty() && [device.as_str(), nickname, &self.nickname].contains(&self.name.as_str()) {
+            self.name = self.ip.clone();
+        }
+        if !device.is_empty() {
+            self.device = device;
+        }
     }
 }
 
@@ -617,8 +659,14 @@ pub struct CallRecord {
     pub started_at: i64,
     pub duration_secs: u64,
     pub direction: String, // incoming | outgoing
-    pub status: String, // completed | missed
+    pub status: String, // completed | missed | declined | unanswered
     pub peer: String,
+    /// ключ чата, где показать запись: адрес контакта или g:<группа>
+    #[serde(default)]
+    pub chat: String,
+    /// кто начал групповой звонок (ник)
+    #[serde(default)]
+    pub starter: String,
     #[serde(default)]
     pub participants: Vec<String>,
     #[serde(default)]

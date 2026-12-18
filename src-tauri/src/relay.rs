@@ -1154,12 +1154,12 @@ pub async fn apply_presence(app: &AppHandle) {
                 // сервера мог бы подключаться с новыми ключами снова и снова
                 None if g.len() >= MAX_AUTO_PEERS => {}
                 None => {
-                    let name = if info.name.is_empty() { ip.clone() } else { info.name.clone() };
                     g.insert(
                         ip.clone(),
                         Peer {
                             ip: ip.clone(),
-                            name,
+                            name: ip.clone(),
+                            device: String::new(),
                             nickname: info.name.clone(),
                             avatar: String::new(),
                             custom_avatar: String::new(),
@@ -1173,6 +1173,7 @@ pub async fn apply_presence(app: &AppHandle) {
                             phash: String::new(),
                             state: "idle".into(),
                             detail: String::new(),
+                            activity: Default::default(),
                             ips: vec![ip.clone()],
                             version: info.ver.clone(),
                         },

@@ -381,7 +381,7 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
     let (tx, rx) = tokio::sync::oneshot::channel();
     state.incoming_file_requests.lock().await.insert(approval_id.clone(), tx);
     let sender = state.peers.lock().await.get(peer_ip)
-        .map(|p| if !p.nickname.is_empty() { p.nickname.clone() } else if !p.name.is_empty() { p.name.clone() } else { peer_ip.to_string() })
+        .map(|p| p.display_name())
         .unwrap_or_else(|| peer_ip.to_string());
     let _ = app.emit("safedrop-file-offer", serde_json::json!({
         "id": approval_id, "filename": sanitize(&offer.name), "size": offer.size,

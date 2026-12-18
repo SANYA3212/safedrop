@@ -43,7 +43,7 @@ export async function invoke(cmd, args = {}) {
     case "set_peer_avatar": return;
     case "get_my_ips": return ["26.0.0.1 (демо)"];
     case "get_my_adapters": return [{ name: "Radmin VPN (демо)", ip: "26.0.0.1", prefix: 24, up: true }, { name: "Ethernet (демо)", ip: "192.168.1.10", prefix: 24, up: true }];
-    case "get_peers": return demoPeers();
+    case "get_peers": return DEMO_EMPTY ? [] : demoPeers();
     case "add_peer": return { ip: args.ip, name: args.name || args.ip };
     case "rename_peer": case "remove_peer": return;
     case "toggle_trust": return true;
@@ -51,6 +51,8 @@ export async function invoke(cmd, args = {}) {
     case "scan_network": return [];
     case "get_transfers": return [];
     case "fullscreen_app_running": return false;
+    case "running_games": return [{ kind: "game", name: "Dota 2", icon: "" }, { kind: "game", name: "Wallpaper Engine", icon: "" }];
+    case "get_activity": return { kind: "game", name: "Dota 2", icon: "", started: Date.now() - 12 * 60000 };
     case "send_file": throw "демо-режим: запусти приложение";
     case "open_loaddrop": return;
     case "move_loaddrop": return;
@@ -58,7 +60,9 @@ export async function invoke(cmd, args = {}) {
     case "get_chat": return demoChat(args.peerIp);
     case "send_chat": throw "демо-режим: запусти приложение";
     case "chat_edit": case "chat_react": case "chat_typing": return;
-    case "get_groups": return [];
+    case "get_groups": return DEMO_GROUP ? [{ id: "demo", name: L("Команда", "Squad"), avatar: "", members: ["26.0.0.2", "26.0.0.3", "26.0.0.4"] }] : [];
+    case "get_call_history": return DEMO_EMPTY ? [] : demoCalls();
+    case "save_chat_image": throw "демо-режим: запусти приложение";
     case "create_group": case "send_group_chat": throw "демо-режим: запусти приложение";
     case "rename_group": case "delete_group": case "leave_group": case "group_add_member": case "group_remove_member": return;
     case "sig_send": return;
@@ -137,17 +141,25 @@ function demoAudioUrl(path) {
 
 // демо-контакты и переписка: чтобы вёрстку (и скриншоты для README) было видно
 // не на пустом окне. Только браузерный демо-режим, в приложении не используется.
-function demoPeer(ip, name, nickname, online, state = "idle", ping = 18) {
+function demoPeer(ip, name, nickname, online, state = "idle", ping = 18, activity = { kind: "", name: "", icon: "" }) {
   return {
     ip, name, nickname, avatar: "", custom_avatar: "", trusted: true,
     supports_file_confirm: true, supports_chat_ack: true, supports_watch: true, version: "0.3.25",
     online, ping_ms: online ? ping : null, last_seen: online ? L("сейчас", "now") : L("вчера", "yesterday"),
-    phash: "", state, detail: "", ips: [ip],
+    phash: "", state, detail: "", ips: [ip], activity,
   };
+}
+// index.html?demo-group — группа, в которую можно зайти
+const DEMO_EMPTY = /[?&]empty/.test(location.search); // index.html?empty — новичок без контактов
+const DEMO_GROUP = /[?&]demo-group/.test(location.search);
+function demoCalls() {
+  const ago = (min) => Date.now() - min * 60000;
+  const c = (id, min, direction, status, durationSecs = 0) => ({ id, startedAt: ago(min), durationSecs, direction, status, peer: "26.0.0.2", chat: "26.0.0.2", group: false, participants: [], starter: "" });
+  return [c("c1", 12.5, "incoming", "missed"), c("c2", 9, "outgoing", "completed", 312)];
 }
 function demoPeers() {
   return [
-    demoPeer("26.0.0.2", L("Лёша", "Alex"), L("Alex", ""), true, "idle", 12),
+    demoPeer("26.0.0.2", L("Лёша", "Alex"), L("Alex", ""), true, "idle", 12, { kind: "game", name: "Counter-Strike 2", icon: "", started: Date.now() - 80 * 60000 }),
     demoPeer("26.0.0.3", L("Маша", "Masha"), L("Masha", ""), true, "incall", 24),
     demoPeer("26.0.0.4", L("Рабочий ПК", "Work PC"), "", false),
   ];

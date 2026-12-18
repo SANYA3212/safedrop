@@ -1,3 +1,4 @@
+mod activity;
 mod chatstore;
 mod discovery;
 #[cfg(target_os = "linux")]
@@ -161,22 +162,22 @@ async fn add_peer(
     if ip.is_empty() { return Err("empty ip".into()); }
     let mut g = state.peers.lock().await;
     if let Some(existing) = g.get_mut(&ip) {
-        if !name.trim().is_empty() { existing.name = name.trim().to_string(); }
+        if !name.trim().is_empty() { existing.rename(&name); }
         let p = existing.clone();
         drop(g);
         settings::persist_peers(&state);
         return Ok(p);
     }
-    let p = Peer {
-        ip: ip.clone(),
-        name: if name.trim().is_empty() { ip.clone() } else { name.trim().to_string() },
+    let mut p = Peer {
+        ip: ip.clone(), name: ip.clone(), device: String::new(),
         nickname: String::new(), avatar: String::new(), custom_avatar: String::new(),
         trusted: true, online: false, ping_ms: None, last_seen: None,
         supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
-        phash: String::new(), state: "idle".into(), detail: String::new(),
+        phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
         ips: vec![ip.clone()],
         version: String::new(),
     };
+    p.rename(&name);
     g.insert(ip.clone(), p.clone());
     drop(g);
     settings::persist_peers(&state);
@@ -198,7 +199,7 @@ async fn rename_peer(
 ) -> Result<(), String> {
     let mut g = state.peers.lock().await;
     if let Some(p) = g.get_mut(&ip) {
-        p.name = name;
+        p.rename(&name);
         drop(g);
         settings::persist_peers(&state);
         let peers: Vec<Peer> = state.peers.lock().await.values().cloned().collect();
@@ -441,12 +442,12 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
                 }
             } else {
                 g.insert(ip.clone(), Peer {
-                    ip: ip.clone(), name: ip.clone(), nickname: String::new(),
+                    ip: ip.clone(), name: ip.clone(), device: String::new(), nickname: String::new(),
                     avatar: String::new(), custom_avatar: String::new(),
                     trusted: false, online: true,
                     supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
                     ping_ms: Some(*ping), last_seen: Some(now.clone()),
-                    phash: String::new(), state: "idle".into(), detail: String::new(),
+                    phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
                     ips: vec![ip.clone()],
                     version: String::new(),
                 });
@@ -1632,6 +1633,37 @@ async fn pick_image(app: tauri::AppHandle) -> Result<Option<String>, String> {
     .map_err(|e| e.to_string())
 }
 
+/// Сохранить картинку из чата туда, куда укажет пользователь. None — отменил.
+#[tauri::command]
+async fn save_chat_image(app: tauri::AppHandle, data_url: String) -> Result<Option<String>, String> {
+    if data_url.len() > 32 * 1024 * 1024 || !signal::is_data_image(&data_url) {
+        return Err("Это не картинка".into());
+    }
+    let (head, body) = data_url.split_once(',').ok_or("Это не картинка")?;
+    let ext = match head {
+        h if h.contains("png") => "png",
+        h if h.contains("webp") => "webp",
+        h if h.contains("gif") => "gif",
+        _ => "jpg",
+    };
+    let bytes = base64::engine::general_purpose::STANDARD.decode(body).map_err(|e| e.to_string())?;
+    let name = format!("SafeDrop {}.{ext}", chrono::Local::now().format("%Y-%m-%d %H-%M-%S"));
+    tokio::task::spawn_blocking(move || {
+        let Some(path) = file_dialog(&app)
+            .set_title("SafeDrop")
+            .add_filter("image", &[ext])
+            .set_file_name(&name)
+            .save_file()
+        else {
+            return Ok(None);
+        };
+        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        Ok(Some(path.to_string_lossy().to_string()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Фон окна: картинка или видео (видео играет без звука по кругу).
 #[tauri::command]
 async fn pick_bg_media(app: tauri::AppHandle) -> Result<Option<String>, String> {
@@ -2731,22 +2763,34 @@ async fn get_call_history(state: tauri::State<'_, AppState>) -> Result<Vec<CallR
 }
 
 #[tauri::command]
-async fn clear_call_history(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    state.call_history.lock().await.clear();
-    settings::write_atomic(&state.call_history_path(), "[]").map_err(|e| e.to_string())
+async fn delete_call_records(state: tauri::State<'_, AppState>, ids: Vec<String>) -> Result<(), String> {
+    let mut history = state.call_history.lock().await;
+    history.retain(|r| !ids.contains(&r.id));
+    let data = serde_json::to_vec_pretty(&*history).map_err(|e| e.to_string())?;
+    settings::write_atomic(&state.call_history_path(), data).map_err(|e| e.to_string())
+}
+
+/// Системное уведомление о пропущенном звонке (окно свёрнуто или не в фокусе).
+#[tauri::command]
+async fn notify_missed_call(title: String, body: String) -> Result<(), String> {
+    let cut = |s: String, n: usize| s.chars().take(n).collect::<String>();
+    signal::notify(&cut(title, 64), &cut(body, 160), None);
+    Ok(())
 }
 
 #[tauri::command]
 async fn add_call_record(state: tauri::State<'_, AppState>, mut record: CallRecord) -> Result<(), String> {
     if !["incoming", "outgoing"].contains(&record.direction.as_str()) { return Err("invalid call direction".into()); }
-    if !["completed", "missed", "unanswered"].contains(&record.status.as_str()) { return Err("invalid call status".into()); }
+    if !["completed", "missed", "declined", "unanswered"].contains(&record.status.as_str()) { return Err("invalid call status".into()); }
     // по символам: String::truncate паникует посреди UTF-8 (имя группы из сети)
     record.peer = record.peer.chars().take(128).collect();
+    record.chat = record.chat.chars().take(160).collect();
+    record.starter = record.starter.chars().take(64).collect();
     record.participants.truncate(64);
     for p in record.participants.iter_mut() { *p = p.chars().take(64).collect(); }
     let mut history = state.call_history.lock().await;
     history.push(record);
-    let extra = history.len().saturating_sub(300);
+    let extra = history.len().saturating_sub(1000);
     history.drain(..extra);
     let data = serde_json::to_vec_pretty(&*history).map_err(|e| e.to_string())?;
     settings::write_atomic(&state.call_history_path(), data).map_err(|e| e.to_string())
@@ -3175,6 +3219,8 @@ pub fn run() {
             relay::start(app.handle().clone(), sport, port);
             // свои другие устройства (тот же аккаунт на ПК и телефоне)
             own::start(app.handle().clone());
+            // игра под именем у друзей
+            activity::start(app.handle().clone());
             // QUIC server (beta): only when enabled, TCP path untouched otherwise
             let qhandle = app.handle().clone();
             let (qon, qport): (bool, u16) = app.state::<AppState>()
@@ -3248,7 +3294,8 @@ pub fn run() {
                     let state: tauri::State<'_, AppState> = handle4.state();
                     let port = state.settings.lock().await.tcp_port;
                     let dead = signal::dead_online(&state, port).await;
-                    if !dead.is_empty() {
+                    let stale = activity::expire(&mut *state.peers.lock().await);
+                    if !dead.is_empty() || stale {
                         settings::persist_peers(&state);
                         let peers: Vec<Peer> =
                             state.peers.lock().await.values().cloned().collect();
@@ -3265,15 +3312,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, get_profile, save_profile, set_peer_avatar,
             get_my_ips, get_my_adapters, get_peers, add_peer,
+            activity::running_games, activity::pick_program,
             rename_peer, remove_peer, toggle_trust, ping_peer, scan_network,
-            get_call_history, clear_call_history, add_call_record,
+            get_call_history, delete_call_records, add_call_record, notify_missed_call, save_chat_image,
             get_chat, send_chat, send_group_chat, send_chat_media, send_chat_read, save_voice_record, discard_voice_record, stage_chat_audio, discard_staged_audio, chat_audio_size, chat_edit, chat_react, chat_typing, sig_send, delete_msgs, clear_chat, open_mic_settings, set_busy,
             get_groups, create_group, rename_group, set_group_avatar, delete_group, leave_group, group_add_member, group_remove_member,
             send_file, send_update, apply_update, open_url, open_notif_settings, get_transfers, clear_transfers, cancel_transfer, respond_file_offer, test_notify, open_loaddrop, move_loaddrop, get_loaddrop,
             pick_files, pick_image, pick_bg_media, pick_folder, pick_audio, read_image_dataurl,
             clear_peers, scan_debug, factory_reset, open_firewall, set_ctx_menu, refresh_ctx_menu, get_pending_send,
             fix_mic_blocked, take_mic_reset_flag, clear_cache, open_mic_settings,
-            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, ghupdate::check_github_update, ghupdate::download_github_update,
+            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, activity::get_activity, ghupdate::check_github_update, ghupdate::download_github_update,
             server_status, server_configure, server_trust_key, server_ice,
             pair_start, pair_cancel, pair_join,
             // браузер «вместе» — только на компьютере

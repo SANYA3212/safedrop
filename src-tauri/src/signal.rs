@@ -103,8 +103,10 @@ pub(crate) enum Frame {
     ScreenStop { from: String, share_id: String, #[serde(default)] request: bool },
     #[serde(rename = "profile-hash")]
     ProfileHash { hash: String, device: String },
+    /// `activity`: нет поля — не трогать (старая версия или телефон того же
+    /// аккаунта), пустое — статуса нет.
     #[serde(rename = "presence")]
-    Presence { state: String, #[serde(default)] detail: String },
+    Presence { state: String, #[serde(default)] detail: String, #[serde(default)] activity: Option<crate::activity::Activity> },
     #[serde(rename = "chat-delete")]
     ChatDelete { from: String, ids: Vec<String>, all: bool },
     #[serde(rename = "chat-edit")]
@@ -676,14 +678,15 @@ pub(crate) async fn process_frame(
             {
                 let mut g = state.peers.lock().await;
                 let e = g.entry(ip.clone()).or_insert(Peer {
-                    ip: ip.clone(), name: device.clone(), nickname: String::new(),
+                    ip: ip.clone(), name: ip.clone(), device: String::new(), nickname: String::new(),
                     avatar: String::new(), custom_avatar: String::new(),
                     trusted: false, online: true, ping_ms: None, last_seen: None,
                     supports_file_confirm: file_confirm, supports_chat_ack: chat_ack, supports_watch: watch,
-                    phash: String::new(), state: "idle".into(), detail: String::new(),
+                    phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
                     ips: vec![ip.clone()],
                     version: String::new(),
                 });
+                e.learn_device(&device, &nickname);
                 e.nickname = nickname.clone();
                 e.avatar = avatar.clone();
                 e.phash = profile_hash(&nickname, &avatar);
@@ -695,9 +698,6 @@ pub(crate) async fn process_frame(
                 e.online = true;
                 if !e.ips.contains(&ip) { e.ips.push(ip.clone()); }
                 e.last_seen = Some(chrono::Local::now().format("%H:%M:%S").to_string());
-                if e.name.is_empty() || e.name == e.ip {
-                    e.name = if device.is_empty() { nickname.clone() } else { device.clone() };
-                }
             }
             crate::settings::persist_peers(&state);
             let peers: Vec<Peer> = state.peers.lock().await.values().cloned().collect();
@@ -776,6 +776,9 @@ pub(crate) async fn process_frame(
                 local_audio_path(&dir, &audio)
             };
             // group message: sync group definition, store under g:<id>
+            // в уведомлении — имя, которое я дал контакту, иначе его ник
+            let shown = state.peers.lock().await.get(&ip).map(|p| p.alias().to_string())
+                .filter(|n| !n.is_empty()).unwrap_or_else(|| nickname.clone());
             let (key, title) = if let Some(gid) = to_group {
                 let key = format!("g:{gid}");
                 let my_ips: std::collections::HashSet<String> = crate::discovery::my_ips().into_iter().collect();
@@ -850,9 +853,9 @@ pub(crate) async fn process_frame(
                 let gs: Vec<Group> = state.groups.lock().await.clone();
                 let _ = app.emit("safedrop-groups", gs);
                 let t = if group_name.is_empty() { "Группа".to_string() } else { group_name.clone() };
-                (key, format!("{t} • {nickname}"))
+                (key, format!("{t} • {shown}"))
             } else {
-                (ip.clone(), nickname.clone())
+                (ip.clone(), shown)
             };
             let msg = ChatMsg {
                 id: if id.is_empty() { uuid::Uuid::new_v4().to_string() } else { id },
@@ -1104,7 +1107,7 @@ pub(crate) async fn process_frame(
             // звонит уведомление на весь экран, если окна не видно
             #[cfg(target_os = "android")]
             {
-                let who = state.peers.lock().await.get(&ip).map(|p| if p.nickname.trim().is_empty() { p.name.clone() } else { p.nickname.clone() }).unwrap_or_default();
+                let who = state.peers.lock().await.get(&ip).map(|p| p.display_name()).unwrap_or_default();
                 let who = if who.trim().is_empty() { from.clone() } else { who };
                 let caller = match &group {
                     Some(g) if !g.name.is_empty() => format!("{} — {} {who}", g.name, crate::state::tr("звонит", "calling:")),
@@ -1173,14 +1176,15 @@ pub(crate) async fn process_frame(
             let changed = {
                 let mut g = state.peers.lock().await;
                 let e = g.entry(ip.clone()).or_insert(Peer {
-                    ip: ip.clone(), name: device.clone(), nickname: String::new(),
+                    ip: ip.clone(), name: ip.clone(), device: String::new(), nickname: String::new(),
                     avatar: String::new(), custom_avatar: String::new(),
                     trusted: false, online: true, ping_ms: None, last_seen: None,
                     supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
-                    phash: String::new(), state: "idle".into(), detail: String::new(),
+                    phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
                     ips: vec![ip.clone()],
                     version: String::new(),
                 });
+                e.learn_device(&device, "");
                 e.online = true;
                 e.last_seen = Some(chrono::Local::now().format("%H:%M:%S").to_string());
                 if e.phash != hash {
@@ -1200,23 +1204,32 @@ pub(crate) async fn process_frame(
                 tokio::spawn(async move { announce_to(&app2, &ip2).await; });
             }
         }
-        Frame::Presence { state: st, detail } => {
+        Frame::Presence { state: st, detail, activity } => {
             let st = if ["idle", "incall", "sharing", "incall+sharing"].contains(&st.as_str()) {
                 st
             } else {
                 "idle".to_string()
             };
             let detail = detail.chars().take(60).collect::<String>();
+            let activity = activity.map(|a| a.sanitized());
             let changed = {
                 let mut g = state.peers.lock().await;
                 if let Some(p) = g.get_mut(&ip) {
+                    let mut changed = false;
+                    if let Some(mut a) = activity {
+                        crate::activity::touch(&ip);
+                        a.keep_start(&p.activity);
+                        if p.activity != a {
+                            p.activity = a;
+                            changed = true;
+                        }
+                    }
                     if p.state != st || p.detail != detail {
                         p.state = st;
                         p.detail = detail;
-                        true
-                    } else {
-                        false
+                        changed = true;
                     }
+                    changed
                 } else {
                     false
                 }
@@ -1861,16 +1874,14 @@ pub async fn announce_to(app: &AppHandle, ip: &str) {
                     if let Some(p) = g.get_mut(ip) {
                         let av2 = trim_avatar(&av);
                         p.phash = profile_hash(&nn, &av2);
-                        p.nickname = nn.clone();
+                        p.learn_device(&dev, &nn);
+                        p.nickname = nn;
                         p.avatar = av2;
                         p.supports_file_confirm = file_confirm;
                         p.supports_chat_ack = chat_ack;
                         p.supports_watch = watch;
                         p.version = version.clone();
                         crate::tls::note_peer_version(ip, &version);
-                        if p.name.is_empty() || p.name == p.ip {
-                            p.name = if dev.is_empty() { nn } else { dev };
-                        }
                     }
                 }
                 crate::settings::persist_peers(&state);
@@ -1968,6 +1979,7 @@ pub async fn dead_online(state: &AppState, port: u16) -> Vec<String> {
                 p.ping_ms = None;
                 p.state = "idle".into();
                 p.detail = String::new();
+                p.activity = Default::default();
             }
         }
     }

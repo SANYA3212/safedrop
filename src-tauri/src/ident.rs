@@ -361,8 +361,11 @@ fn absorb(p: &mut Peer, o: Peer) {
     p.ips = all;
     // своё имя для контакта: если у первичного его не было (имя = адрес)
     let named = |x: &Peer| !x.name.is_empty() && x.name != x.ip;
-    if !named(p) && named(&o) {
+    if !named(p) && named(&o) && o.name != p.device {
         p.name = o.name.clone();
+    }
+    if p.device.is_empty() {
+        p.device = o.device.clone();
     }
     if p.custom_avatar.is_empty() {
         p.custom_avatar = o.custom_avatar.clone();
@@ -380,6 +383,7 @@ fn absorb(p: &mut Peer, o: Peer) {
         if o.online {
             p.state = o.state.clone();
             p.detail = o.detail.clone();
+            p.activity = o.activity.clone();
         }
     }
     p.trusted |= o.trusted;
@@ -520,11 +524,11 @@ mod tests {
 
     fn peer(ip: &str) -> Peer {
         Peer {
-            ip: ip.into(), name: ip.into(), nickname: String::new(), avatar: String::new(),
+            ip: ip.into(), name: ip.into(), device: String::new(), nickname: String::new(), avatar: String::new(),
             custom_avatar: String::new(), trusted: false, supports_file_confirm: false,
             supports_chat_ack: false, supports_watch: false, version: String::new(), online: false,
             ping_ms: None, last_seen: None, phash: String::new(), state: "idle".into(),
-            detail: String::new(), ips: vec![ip.into()],
+            detail: String::new(), activity: Default::default(), ips: vec![ip.into()],
         }
     }
 
@@ -543,6 +547,41 @@ mod tests {
             a if a == format!("sd-{}", "b".repeat(64)) => Some("b".repeat(64)),
             _ => None,
         }
+    }
+
+    #[test]
+    fn my_name_wins_over_nickname_and_device() {
+        let mut p = peer("10.0.0.1");
+        assert_eq!(p.display_name(), "10.0.0.1");
+        p.learn_device("DESKTOP-1", "Hazyy");
+        assert_eq!(p.display_name(), "DESKTOP-1");
+        p.nickname = "Hazyy".into();
+        assert_eq!((p.alias(), p.display_name().as_str()), ("", "Hazyy"));
+        p.rename("  Лёша\n ");
+        p.learn_device("DESKTOP-2", "Hazyy2");
+        assert_eq!(p.display_name(), "Лёша");
+        // стёр своё имя — снова ник друга, и новый hello его не подменяет
+        p.rename(" ");
+        p.learn_device("DESKTOP-2", "Hazyy");
+        assert_eq!((p.name.as_str(), p.display_name().as_str()), ("10.0.0.1", "Hazyy"));
+        // своё имя может совпасть с именем компьютера: это не запись старой версии
+        p.rename("DESKTOP-2");
+        p.learn_device("DESKTOP-2", "Hazyy");
+        assert_eq!(p.alias(), "DESKTOP-2");
+    }
+
+    #[test]
+    fn old_version_wrote_device_into_name() {
+        let old = |name: &str| {
+            let mut p = peer("10.0.0.1");
+            p.name = name.into();
+            p.nickname = "Hazyy".into();
+            p.learn_device("ASUSROG", "Hazyy New");
+            p.alias().to_string()
+        };
+        assert_eq!(old("ASUSROG"), "");
+        assert_eq!(old("Hazyy"), "");
+        assert_eq!(old("Друг"), "Друг");
     }
 
     #[test]
