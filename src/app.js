@@ -129,7 +129,27 @@ function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;"
 function fmtSpeed(bps) { if (!bps) return "—"; const u=["Б/с","КБ/с","МБ/с","ГБ/с"]; let i=0,v=bps; while(v>1024&&i<3){v/=1024;i++;} return `${v.toFixed(1)} ${u[i]}`; }
 function fmtSize(b) { const u=["Б","КБ","МБ","ГБ","ТБ"]; let i=0,v=b||0; while(v>1024&&i<4){v/=1024;i++;} return `${v.toFixed(1)} ${u[i]}`; }
 function fileName(p) { return String(p || "").split(/[\\/]/).pop(); }
-function dispName(p) { if (p.name && p.name !== p.ip) return p.nickname ? `${p.name} · ${p.nickname}` : p.name; return p.nickname || p.name || showAddr(p.ip); }
+// имя, которое задал я; пусто — не задавал. До 0.3.51 сюда же попадало имя
+// компьютера: пока друг не подключится, узнаём его по виду «DESKTOP-…»
+function myAlias(p) {
+  const n = (p.name || "").trim();
+  return !n || n === p.ip || (!p.device && p.nickname && /^(DESKTOP|LAPTOP|WIN)-[A-Z0-9]+$/i.test(n)) ? "" : n;
+}
+// моё имя для контакта, иначе его ник, иначе имя компьютера
+function dispName(p) { return myAlias(p) || p.nickname || p.device || showAddr(p.ip); }
+// автор сообщения: контакта — под тем именем, под которым он у меня
+function msgAuthor(m) {
+  if (m.from_me) return makeMyNick();
+  const nick = m.from_nick || "?", key = m.peer || "";
+  let p = key === TOUR_IP ? tourPeer : peers.find((x) => (m.from_ip && peerAddrs(x).includes(m.from_ip)) || x.ip === key);
+  if (!p && key.startsWith("g:")) {
+    // старые сообщения группы — без адреса: по нику, если он там один такой
+    const g = groups.find((x) => `g:${x.id}` === key);
+    const same = peers.filter((x) => x.nickname === m.from_nick && g?.members.some((a) => peerAddrs(x).includes(a)));
+    if (same.length === 1) p = same[0];
+  }
+  return p ? myAlias(p) || p.nickname || nick : nick;
+}
 // адрес для показа: контакт через сервер — коротко, а не 64 знака ключа
 function showAddr(ip) { const s = String(ip ?? ""); return s.startsWith("sd-") ? `сервер · ${s.slice(3, 11)}` : s; }
 // у одного компьютера бывает несколько адресов (LAN, Radmin, через сервер) —
@@ -548,6 +568,7 @@ async function loadAll() {
   if (rr) rr.checked = settings.read_receipts !== false;
   const sg = $("#set-share-game");
   if (sg) sg.checked = settings.share_game !== false;
+  refreshGameList();
   $("#set-audio-player-style").value = audioPlayerStyle();
   document.querySelectorAll(".audio-player").forEach((el) => el.setAudioStyle());
   const dk = $("#set-duck"), dl = $("#set-duck-level");
@@ -652,7 +673,7 @@ function filteredPeers() {
   const q = ($("#peer-search").value || "").toLowerCase();
   // События приходят из HashMap без порядка, таймер — с другим порядком.
   // Сортируем копию, чтобы выделение и сам массив peers не менялись.
-  const list = peers.filter((p) => !q || dispName(p).toLowerCase().includes(q) || p.ip.includes(q))
+  const list = peers.filter((p) => !q || [dispName(p), p.nickname, p.ip].some((s) => (s || "").toLowerCase().includes(q)))
     .sort((a, b) => Number(!!b.online) - Number(!!a.online) || Number(!!b.trusted) - Number(!!a.trusted)
       || dispName(a).localeCompare(dispName(b), "ru", { sensitivity: "base" }) || a.ip.localeCompare(b.ip));
   return tourPeer ? [tourPeer, ...list] : list;
@@ -720,8 +741,9 @@ function renderContacts() {
     const d = have.get(p.ip) || document.createElement("div");
     if (!have.has(p.ip)) {
       d.dataset.ip = p.ip;
-      d.innerHTML = '<span class="ava"></span><div class="meta"></div><span class="unread hidden"></span>';
+      d.innerHTML = `<span class="ava"></span><div class="meta"></div><span class="unread hidden"></span><button class="c-edit" title="Переименовать" aria-label="Переименовать">${uiIcon("pen")}</button>`;
       d.onclick = () => selectPeer(p.ip);
+      d.querySelector(".c-edit").onclick = (e) => { e.stopPropagation(); renamePeer(p.ip); };
     }
     d.className = "contact" + (p.ip === selectedIp ? " active" : "");
     const typingLabelText = labels.get(p.ip);
@@ -815,7 +837,7 @@ function renderPeerCard() {
   $("#rc-nick").textContent = dispName(p);
   // все адреса этого компьютера: LAN, Radmin, через сервер
   const addrs = peerAddrs(p).map(showAddr).join(", ");
-  $("#rc-sub").textContent = p.nickname ? `ник: ${p.nickname} · ${addrs}` : addrs;
+  $("#rc-sub").textContent = p.nickname && p.nickname !== dispName(p) ? `ник: ${p.nickname} · ${addrs}` : addrs;
   $("#rc-sub").title = peerAddrs(p).length > 1 ? "Один компьютер с несколькими адресами: SafeDrop узнаёт его по ключу устройства" : "";
   $("#rc-ping").innerHTML = p.online
     ? `<span style="color:#3ddc84">●</span> в сети · ${liveAddr(p).startsWith("sd-") ? "через сервер" : "напрямую"} · ${p.ping_ms ?? "?"} мс`
@@ -985,8 +1007,7 @@ function openGroupModal(g) {
   groupRows = peers.map((p) => {
     const had = peerAddrs(p).filter((a) => members.has(a));
     had.forEach((a) => members.delete(a));
-    const same = p.name && p.nickname && p.name.toLowerCase() === p.nickname.toLowerCase();
-    return { ip: p.ip, ips: had, name: same ? p.nickname : dispName(p), addr: showAddr(liveAddr(p)), online: !!p.online, ava: avaHTML(p, "sm"), was: !!had.length, on: !!had.length };
+    return { ip: p.ip, ips: had, name: dispName(p), addr: showAddr(liveAddr(p)), online: !!p.online, ava: avaHTML(p, "sm"), was: !!had.length, on: !!had.length };
   });
   for (const ip of members) { // участники, которых нет в контактах
     groupRows.push({ ip, ips: [ip], name: showAddr(ip), addr: ip, unknown: true, ava: '<span class="ava sm off"><span>?</span></span>', was: true, on: true });
@@ -1422,7 +1443,7 @@ function quoteOf(m, byId) {
   const list = chats[m.peer] || [];
   const src = byId ? byId.get(m.reply_to) : list.find((x) => x.id === m.reply_to);
   if (!src) return { removed: true, author: "", text: "Сообщение удалено" };
-  const author = src.from_me ? (profile.nickname || settings?.device_name || "Я") : src.from_nick;
+  const author = msgAuthor(src);
   let text;
   if (src.text && src.text.trim()) text = src.text.trim().split("\n")[0].slice(0, 80);
   else if (msgImages(src).length) text = "Фото";
@@ -1473,7 +1494,7 @@ function renderPinned() {
       all[key] = live.filter(([, msg]) => msg).map(([pin]) => pin);
       try { localStorage.setItem(PIN_STORE, JSON.stringify(all)); } catch {}
     }
-    rows = live.filter(([, msg]) => msg).map(([pin, msg]) => ({ ...pin, text: msgPreview(msg) }));
+    rows = live.filter(([, msg]) => msg).map(([pin, msg]) => ({ ...pin, author: msgAuthor(msg), text: msgPreview(msg) }));
   }
   const signature = JSON.stringify([key, rows]);
   if (signature === pinnedSignature) return;
@@ -1501,7 +1522,7 @@ function buildRow(m, p, g, myLetter, myNick, quote = quoteOf(m), avatar = rowAva
   const d = document.createElement("div");
   d.className = "msgrow" + (me ? " me" : "");
   d.dataset.mid = m.id;
-  d.innerHTML = `<span class="ava sm"><span>${avaInner(av, letter)}</span></span><div class="mbody"><div class="mhead"><b>${esc(me ? myNick : m.from_nick)}</b><time>${esc(msgTime(m))}</time>${editMark}${msgStatusHTML(m)}</div>${m.forwarded_from ? `<div class="forwarded-mark">Переслано от ${esc(m.forwarded_from)}</div>` : ""}${quoteHTML(quote)}${imgsHTML}<p data-raw="${esc(m.text || "")}">${renderMsgText(m.text)}</p>${reactionsHTML(m, myNick)}</div><button class="mdel" title="Удалить"><svg class="ic" viewBox="0 0 24 24"><path d="M13.41,12l4.29-4.29a1,1,0,0,0-1.41-1.41L12,10.59,7.71,6.29A1,1,0,0,0,6.29,7.71L10.59,12,6.29,16.29a1,1,0,0,0,1.41,1.41L12,13.41l4.29,4.29a1,1,0,0,0,1.41-1.41Z"/></svg></button>`;
+  d.innerHTML = `<span class="ava sm"><span>${avaInner(av, letter)}</span></span><div class="mbody"><div class="mhead"><b>${esc(msgAuthor(m))}</b><time>${esc(msgTime(m))}</time>${editMark}${msgStatusHTML(m)}</div>${m.forwarded_from ? `<div class="forwarded-mark">Переслано от ${esc(m.forwarded_from)}</div>` : ""}${quoteHTML(quote)}${imgsHTML}<p data-raw="${esc(m.text || "")}">${renderMsgText(m.text)}</p>${reactionsHTML(m, myNick)}</div><button class="mdel" title="Удалить"><svg class="ic" viewBox="0 0 24 24"><path d="M13.41,12l4.29-4.29a1,1,0,0,0-1.41-1.41L12,10.59,7.71,6.29A1,1,0,0,0,6.29,7.71L10.59,12,6.29,16.29a1,1,0,0,0,1.41,1.41L12,13.41l4.29,4.29a1,1,0,0,0,1.41-1.41Z"/></svg></button>`;
   d.querySelector(".ava.sm > span")._sdHtml = avaInner(av, letter);
   d._sdQuoteHtml = quoteHTML(quote);
   d._sdReactionsHtml = reactionsHTML(m, myNick);
@@ -1527,7 +1548,7 @@ function refreshRow(row, m, p, g, myLetter, myNick, quote = quoteOf(m), avatar =
   try {
     row.oncontextmenu = (e) => { e.preventDefault(); openMsgMenu(e, m); };
     const { av, letter } = avatar;
-    row.querySelector(".mhead b").textContent = me ? myNick : m.from_nick;
+    row.querySelector(".mhead b").textContent = msgAuthor(m);
     row.querySelector(".mhead time").textContent = msgTime(m);
     setUiHtml(row.querySelector(".ava.sm > span"), avaInner(av, letter));
     // текст мог измениться (правка сообщения) — перерисовываем только если реально другой
@@ -1684,7 +1705,7 @@ function renderChat({ preserveScroll = false } = {}) {
       : g && !m.from_me ? { av: "", letter: (m.from_nick || "?")[0].toUpperCase() } : rowAvatar(m, p, null, myLetter);
     const quote = quoteOf(m, byId), images = msgImages(m);
     // Не сериализуем base64-картинки/аватары при каждом обновлении.
-    const signature = JSON.stringify([m.from_me, m.from_nick, m.text, m.ts, m.sent_at, m.edited_at, m.status, m.read, m.reactions, quote, myNick, avatar.letter]);
+    const signature = JSON.stringify([m.from_me, msgAuthor(m), m.text, m.ts, m.sent_at, m.edited_at, m.status, m.read, m.reactions, quote, myNick, avatar.letter]);
     let row = have.get(m.id), old = row?._sdRow;
     const mediaChanged = old && (old.audio !== m.audio || old.forwarded !== m.forwarded_from || old.mine !== m.from_me
       || old.images.length !== images.length || images.some((src, i) => src !== old.images[i]));
@@ -1804,7 +1825,7 @@ function runChatSearch() {
     return;
   }
   results.innerHTML = hits.reverse().slice(0, 50).map((m) => {
-    const src = m.from_me ? (profile.nickname || settings?.device_name || "Я") : m.from_nick;
+    const src = msgAuthor(m);
     const text = m.text.trim().slice(0, 90);
     return `<div class="csr-item" data-mid="${esc(m.id)}"><b>${esc(src)}</b><span>${esc(text)}</span><time>${esc(msgTime(m))}</time></div>`;
   }).join("");
@@ -1878,7 +1899,7 @@ async function runGlobalSearch() {
   hits.sort((a, b) => (Number(b.m.sent_at) || 0) - (Number(a.m.sent_at) || 0)); // новые сверху; ts "ЧЧ:ММ" ломается между днями
   if (!hits.length) { host.innerHTML = `<div class="csr-empty">Ничего не найдено</div>`; return; }
   host.innerHTML = hits.slice(0, 60).map(({ key, m }) => {
-    const src = m.from_me ? (profile.nickname || settings?.device_name || "Я") : (m.from_nick || chatTitle(key));
+    const src = msgAuthor(m);
     const text = (m.text || "").trim().slice(0, 100);
     return `<div class="csr-item" data-key="${esc(key)}" data-mid="${esc(m.id)}"><b>${esc(chatTitle(key))}</b><em>${esc(src)}</em><span>${esc(text)}</span><time>${esc(msgTime(m))}</time></div>`;
   }).join("");
@@ -2148,7 +2169,7 @@ function openMsgMenu(e, m) {
       invoke("chat_react", { peerIp: curKey(), id: src.id, emoji, remove })
         .catch((err) => toast("" + err, true));
     } else if (act === "reply") {
-      setReply({ id: src.id, author: src.from_me ? makeMyNick() : src.from_nick, text: msgPreview(src) });
+      setReply({ id: src.id, author: msgAuthor(src), text: msgPreview(src) });
     } else if (act === "forward") {
       openForwardPicker(src);
     } else if (act === "edit") {
@@ -3414,7 +3435,7 @@ async function loadCallRows() {
 function callName(ip, fallback = "") {
   const p = ip === TOUR_IP ? tourPeer : peers.find((x) => x.ip === ip || x.ips?.includes(ip));
   if (!p) return fallback || showAddr(ip);
-  return (p.name && p.name !== p.ip ? p.name : p.nickname) || fallback || showAddr(p.ip);
+  return myAlias(p) || p.nickname || fallback || dispName(p);
 }
 function callStarter(r) {
   if (r.direction === "outgoing") return myNick();
@@ -3743,10 +3764,74 @@ let myActivity = { kind: "", name: "", icon: "" }; // во что играю —
 let myAddrLine = "…";
 // под моим ником: то же, что видят друзья; нет игры — мой адрес
 function renderMyStatus() {
-  const a = activityOf({ online: true, activity: myActivity });
-  $("#me-ip").title = a ? [a.name, playTime(a), myAddrLine].filter(Boolean).join(" · ") : myAddrLine;
+  const a = gameHidden(myActivity.name) ? null : activityOf({ online: true, activity: myActivity });
+  $("#me-ip").classList.toggle("is-game", !!a);
+  $("#me-ip").title = a ? `${t("Нажми, чтобы выбрать, какие игры видят друзья")}\n${[a.name, playTime(a), myAddrLine].filter(Boolean).join(" · ")}` : myAddrLine;
   setUiHtml($("#me-ip"), a ? activityLineHTML(a) : esc(myAddrLine));
 }
+$("#me-ip").onclick = () => {
+  if (!$("#me-ip").classList.contains("is-game")) return;
+  openSettingsAt("sec-profile");
+  $("#game-privacy").scrollIntoView({ block: "center" });
+};
+// ---------- какие игры и программы видят друзья ----------
+// Скрытые названия — в настройках (hidden_games): их не отдаёт уже Rust.
+// Здесь помним, что запускалось, чтобы было из чего выбирать.
+const GAMES_STORE = "sd-games", GAMES_MAX = 40;
+let runningGames = [];
+function seenGames() {
+  try { const list = JSON.parse(localStorage.getItem(GAMES_STORE) || "[]"); return Array.isArray(list) ? list.filter((g) => g?.name) : []; } catch { return []; }
+}
+function rememberGames(list) {
+  const fresh = list.filter((g) => g?.name).map((g) => ({ name: g.name, icon: g.icon || "" }));
+  if (!fresh.length) return;
+  const names = new Set(fresh.map((g) => g.name.toLowerCase()));
+  const all = [...fresh, ...seenGames().filter((g) => !names.has(g.name.toLowerCase()))].slice(0, GAMES_MAX);
+  try { localStorage.setItem(GAMES_STORE, JSON.stringify(all)); } catch {}
+}
+function gameHidden(name) {
+  const n = String(name || "").toLowerCase();
+  return !!n && (settings?.hidden_games || []).some((h) => h.toLowerCase() === n);
+}
+async function setGameHidden(name, hide) {
+  const before = settings.hidden_games || [];
+  const rest = before.filter((h) => h.toLowerCase() !== name.toLowerCase());
+  settings.hidden_games = hide ? [...rest, name] : rest;
+  renderGameList();
+  try { await invoke("save_settings", { settings }); }
+  catch (e) { settings.hidden_games = before; renderGameList(); toast("Не сохранилось: " + e, true); return; }
+  renderMyStatus(); sendPresence(); // не ждать следующей проверки: у друзей исчезнет сразу
+}
+async function refreshGameList() {
+  runningGames = (await invoke("running_games").catch(() => [])) || [];
+  rememberGames(runningGames);
+  renderGameList();
+}
+function renderGameList() {
+  const box = $("#game-list");
+  const now = new Set(runningGames.map((g) => g.name.toLowerCase()));
+  const list = seenGames();
+  for (const name of settings?.hidden_games || []) {
+    if (!list.some((g) => g.name.toLowerCase() === name.toLowerCase())) list.push({ name, icon: "" });
+  }
+  list.sort((a, b) => now.has(b.name.toLowerCase()) - now.has(a.name.toLowerCase()) || a.name.localeCompare(b.name));
+  $("#game-privacy").classList.toggle("hidden", settings?.share_game === false);
+  if (!list.length) { box.innerHTML = '<div class="game-empty">Здесь появятся игры, которые ты запускал.</div>'; return; }
+  box.innerHTML = list.map((g) => {
+    const hidden = gameHidden(g.name), icon = safeImg(g.icon);
+    return `<div class="game-row${hidden ? " off" : ""}"><span class="game-ic">${icon ? `<img src="${esc(icon)}" alt="" />` : PAD_ICON}</span>`
+      + `<span class="game-who"><b data-no-i18n>${esc(g.name)}</b><small><span>${hidden ? "скрыта от друзей" : "видна друзьям"}</span>${now.has(g.name.toLowerCase()) ? " · <span>сейчас запущена</span>" : ""}</small></span>`
+      + `<button type="button">${hidden ? "Показывать" : "Скрыть"}</button></div>`;
+  }).join("");
+  box.querySelectorAll("button").forEach((b, i) => { b.onclick = () => setGameHidden(list[i].name, !gameHidden(list[i].name)); });
+}
+$("#btn-game-add").onclick = async () => {
+  let g;
+  try { g = await invoke("pick_program"); } catch (e) { return toast("" + e, true); }
+  if (!g?.name) return;
+  rememberGames([g]);
+  await setGameHidden(g.name, true);
+};
 async function refreshMyIp() {
   try {
     const ips = await invoke("get_my_ips");
@@ -4265,7 +4350,7 @@ function renderPeerChat() {
   const g = curGroup();
   const ips = g ? g.members : [selectedIp];
   const signature = JSON.stringify([curKey(), g?.name, profile.nickname, profile.avatar, settings?.device_name,
-    ips.map((ip) => { const p = peers.find((x) => x.ip === ip); return p ? [p.ip, p.name, p.nickname, dispAva(p)] : ip; })]);
+    ips.map((ip) => { const p = peers.find((x) => x.ip === ip); return p ? [p.ip, dispName(p), dispAva(p)] : ip; })]);
   if (signature === peerChatSignature) return;
   peerChatSignature = signature;
   renderChat();
@@ -5860,6 +5945,7 @@ function typingLabel(key) {
   for (const [k, exp] of m) { if (exp < now) m.delete(k); }
   const names = [...m.keys()];
   if (!names.length) return "";
+  if (!key.startsWith("g:")) return "печатает…"; // имя и так рядом
   if (names.length === 1) return `${names[0]} печатает…`;
   if (names.length <= 3) return `${names.join(", ")} печатают…`;
   return `${names.length} печатают…`;
@@ -5900,10 +5986,23 @@ $("#chat-input").addEventListener("input", () => {
 async function renameSel() {
   const g = curGroup();
   if (g) { openGroupModal(g); return; }
-  const p = sel(); if (!p) return;
-  const n = await askPrompt("Локальное имя", p.name); if (n == null) return;
-  try { await invoke("rename_peer", { ip: p.ip, name: n }); peers = await invoke("get_peers"); renderAll(); toast("Имя сохранено"); }
-  catch (e) { toast("" + e, true); }
+  if (sel()) renamePeer(sel().ip);
+}
+// своё имя для контакта; пустое — снова показывать ник, который выбрал друг
+async function renamePeer(ip) {
+  const p = ip === TOUR_IP ? tourPeer : peers.find((x) => x.ip === ip); if (!p) return;
+  const mine = myAlias(p), own = p.nickname || p.device || showAddr(p.ip);
+  const n = await askPrompt("Имя контакта", mine, own, {
+    hint: "Это имя видно только тебе. Если оставить поле пустым, будет ник, который выбрал друг.",
+    ok: "Сохранить", reset: mine && p !== tourPeer ? "Вернуть ник друга" : "",
+  });
+  if (n == null || n.trim() === mine) return;
+  if (p === tourPeer) { p.name = n.trim() || p.name; renderAll(); renderChat(); return; }
+  try {
+    await invoke("rename_peer", { ip: p.ip, name: n.trim() });
+    peers = await invoke("get_peers"); renderAll(); renderChat();
+    toast("Имя сохранено");
+  } catch (e) { toast("" + e, true); }
 }
 $("#rc-rename").onclick = renameSel;
 $("#rc-avatar-btn").onclick = pickPeerAvatar;
@@ -5924,12 +6023,17 @@ function askConfirm(title, body, okText = "Да") {
 $("#confirm-ok").onclick = () => { $("#confirm-modal").classList.add("hidden"); confirmRes?.(true); confirmRes = null; };
 $("#confirm-no").onclick = () => { $("#confirm-modal").classList.add("hidden"); confirmRes?.(false); confirmRes = null; };
 let promptRes = null;
-function askPrompt(title, initial = "", placeholder = "") {
+function askPrompt(title, initial = "", placeholder = "", { hint = "", ok = "Готово", reset = "" } = {}) {
   $("#prompt-title").textContent = title;
+  $("#prompt-hint").textContent = hint;
+  $("#prompt-hint").classList.toggle("hidden", !hint);
+  $("#prompt-ok").textContent = ok;
+  $("#prompt-reset").textContent = reset;
+  $("#prompt-reset").classList.toggle("hidden", !reset);
   const inp = $("#prompt-input");
   inp.value = initial; inp.placeholder = placeholder;
   $("#prompt-modal").classList.remove("hidden");
-  setTimeout(() => inp.focus(), 50);
+  setTimeout(() => { inp.focus(); inp.select(); }, 50);
   return new Promise((res) => { promptRes = res; });
 }
 function promptDone(val) {
@@ -5938,6 +6042,7 @@ function promptDone(val) {
 }
 $("#prompt-ok").onclick = () => promptDone($("#prompt-input").value);
 $("#prompt-no").onclick = () => promptDone(null);
+$("#prompt-reset").onclick = () => promptDone("");
 $("#prompt-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter") promptDone($("#prompt-input").value);
   if (e.key === "Escape") promptDone(null);
@@ -6700,7 +6805,7 @@ function myPresenceDetail() {
 function sendPresence() {
   if (isDemo || !peers.length) return;
   // по сети — сколько секунд игра идёт, а не время запуска: часы у друзей могут врать
-  const { started, ...game } = myActivity;
+  const { started, ...game } = gameHidden(myActivity.name) ? { kind: "", name: "", icon: "" } : myActivity;
   if (started > 0) game.secs = Math.max(0, Math.round((Date.now() - started) / 1000));
   const payload = { kind: "presence", state: myPresence(), detail: myPresenceDetail() };
   for (const p of peers) {
@@ -6719,7 +6824,7 @@ setInterval(() => { // минуты в «сколько играет»
 }, 20000);
 listen("safedrop-activity", (e) => {
   myActivity = e.payload || { kind: "", name: "", icon: "" };
-  renderMyStatus(); sendPresence();
+  renderMyStatus(); sendPresence(); refreshGameList();
 });
 invoke("get_activity").then((a) => { if (a?.name) { myActivity = a; renderMyStatus(); } }).catch(() => {});
 // перезагрузка страницы = смерть звонка/показа: тормозим её во время голоса
@@ -7167,6 +7272,7 @@ $("#btn-scan-now").onclick = async () => {
   const game = $("#set-share-game");
   if (game) game.onchange = () => {
     settings.share_game = game.checked;
+    renderGameList();
     invoke("save_settings", { settings }).catch((e) => toast("" + e, true));
   };
   const audioStyle = $("#set-audio-player-style");
@@ -7233,7 +7339,7 @@ try {
     try { wtChatIncoming(m, key); } catch {}
     const sameChat = key === curKey();
     if (sameChat) { renderChat(); if (key === selectedIp) markDirectChatRead(); }
-    else { unread[m.peer] = (unread[m.peer] || 0) + 1; renderContacts(); renderGroups(); toast(`<svg class='ic' viewBox='0 0 24 24'><path d="M20,2H4A2,2,0,0,0,2,4V22l4-4H20a2,2,0,0,0,2-2V4A2,2,0,0,0,20,2Z"/></svg> ${m.from_nick}: ${(m.text || "<svg class='ic' viewBox='0 0 24 24'><path d='M20,3H4A2,2,0,0,0,2,5V16.76l4.88-4.88A3,3,0,0,1,11,11.76l.87-.88A3,3,0,0,1,14,10a3,3,0,0,1,2.12.88L22,16.76V5A2,2,0,0,0,20,3ZM11,9a2,2,0,1,1,2-2A2,2,0,0,1,11,9ZM21.93,19.51a2,2,0,0,1-1.42,1.42A1.7,1.7,0,0,1,20,21H4a1.7,1.7,0,0,1-.51-.07,2,2,0,0,1-1.42-1.42L4,17.58l4.29-4.29a1,1,0,0,1,1.42,0L11,14.59l2.29-2.3a1,1,0,0,1,1.42,0L20,17.58Z'/></svg> картинка").slice(0, 80)}`); }
+    else { unread[m.peer] = (unread[m.peer] || 0) + 1; renderContacts(); renderGroups(); toast(`<svg class='ic' viewBox='0 0 24 24'><path d="M20,2H4A2,2,0,0,0,2,4V22l4-4H20a2,2,0,0,0,2-2V4A2,2,0,0,0,20,2Z"/></svg> ${msgAuthor(m)}: ${(m.text || "<svg class='ic' viewBox='0 0 24 24'><path d='M20,3H4A2,2,0,0,0,2,5V16.76l4.88-4.88A3,3,0,0,1,11,11.76l.87-.88A3,3,0,0,1,14,10a3,3,0,0,1,2.12.88L22,16.76V5A2,2,0,0,0,20,3ZM11,9a2,2,0,1,1,2-2A2,2,0,0,1,11,9ZM21.93,19.51a2,2,0,0,1-1.42,1.42A1.7,1.7,0,0,1,20,21H4a1.7,1.7,0,0,1-.51-.07,2,2,0,0,1-1.42-1.42L4,17.58l4.29-4.29a1,1,0,0,1,1.42,0L11,14.59l2.29-2.3a1,1,0,0,1,1.42,0L20,17.58Z'/></svg> картинка").slice(0, 80)}`); }
     // Sound only when the app is not in the foreground. In a focused window
     // the open chat stays silent; any other chat still plays the sound.
     const foreground = !document.hidden && document.hasFocus();
@@ -7344,7 +7450,7 @@ try {
     pendingOffer = { ip, sdp, from: from || "", at: Date.now() };
     renderConv();
     const p = peers.find((x) => x.ip === ip);
-    $("#cm-name").textContent = `${from || (p ? dispName(p) : ip)} · ${ip}`;
+    $("#cm-name").textContent = `${p ? myAlias(p) || from || dispName(p) : from || ip} · ${showAddr(ip)}`;
     $("#cm-avatar").outerHTML = (p ? avaHTML(p, "lg") : `<span class="ava lg"><span>?</span></span>`).replace('class="ava lg', 'id="cm-avatar" class="ava lg');
     $("#call-modal").classList.remove("hidden");
     incomingRingtoneStart(); pingHidden();

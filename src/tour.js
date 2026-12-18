@@ -57,8 +57,8 @@ const STEPS = [
   },
   {
     at: "#contact-list .contact", lock: true, enter: "addContact",
-    ru: ["Твои контакты", "Это тестовый друг, после обучения он исчезнет. Нажатие открывает чат, зелёная точка значит «в сети», а рядом видно, во что человек играет."],
-    en: ["Your contacts", "This is a test friend who disappears after the tour. A click opens the chat, a green dot means online, and next to it you can see what they're playing."],
+    ru: ["Твои контакты", "Это тестовый друг, после обучения он исчезнет. Нажатие открывает чат, зелёная точка значит «в сети», а рядом видно, во что человек играет. Карандаш меняет имя: его увидишь только ты."],
+    en: ["Your contacts", "This is a test friend who disappears after the tour. A click opens the chat, a green dot means online, and next to it you can see what they're playing. The pencil changes the name, and only you see it."],
   },
   {
     at: "#composer", lock: true,

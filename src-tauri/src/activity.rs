@@ -2,7 +2,8 @@
 //!
 //! Что уходит друзьям: только название игры и её иконка. Другие программы не
 //! показываются; заголовки окон, имена файлов и пути никуда не передаются.
-//! Выключается настройкой `share_game`.
+//! Выключается настройкой `share_game`; отдельные игры и программы —
+//! списком `hidden_games` (по названию).
 //!
 //! Игру узнаём без сети: по библиотекам Steam и Epic, папкам других магазинов
 //! и списку игр, который ведёт сама Windows (GameConfigStore).
@@ -93,6 +94,15 @@ fn small_png(s: &str) -> bool {
 
 static SEEN: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
 static MINE: LazyLock<Mutex<Activity>> = LazyLock::new(Default::default);
+/// Всё, что сейчас запущено и похоже на игру, вместе со скрытым: для списка в
+/// настройках, по сети не уходит.
+static RUNNING: LazyLock<Mutex<Vec<Activity>>> = LazyLock::new(Default::default);
+
+#[cfg(any(windows, test))]
+fn is_hidden(name: &str, hidden: &[String]) -> bool {
+    let name = name.to_lowercase();
+    hidden.iter().any(|h| h.to_lowercase() == name)
+}
 
 /// От контакта пришёл статус: отметить время, чтобы потом убрать устаревший.
 pub fn touch(ip: &str) {
@@ -119,6 +129,33 @@ pub async fn get_activity() -> Activity {
     MINE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Игры, запущенные сейчас (и скрытые тоже) — для списка в настройках.
+#[tauri::command]
+pub async fn running_games() -> Vec<Activity> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Выбрать программу (.exe), чтобы скрыть её заранее. Название — то же, под
+/// которым её увидели бы друзья. None — окно выбора закрыли.
+#[tauri::command]
+pub async fn pick_program(app: tauri::AppHandle) -> Result<Option<Activity>, String> {
+    #[cfg(windows)]
+    return tokio::task::spawn_blocking(move || {
+        crate::file_dialog(&app)
+            .set_title(crate::state::tr("Выбери игру или программу", "Choose a game or an app"))
+            .add_filter("exe", &["exe"])
+            .pick_file()
+            .map(|p| win::describe(&p.to_string_lossy()))
+    })
+    .await
+    .map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
 /// Следит за запущенными играми; о переменах сообщает интерфейсу,
 /// а тот рассылает их контактам вместе с «в звонке».
 #[cfg(windows)]
@@ -127,12 +164,13 @@ pub fn start(app: tauri::AppHandle) {
     let spawned = std::thread::Builder::new().name("activity".into()).spawn(move || {
         let mut watch = win::Watch::default();
         loop {
-            let show = {
+            let (show, hidden) = {
                 let state: tauri::State<'_, crate::state::AppState> = app.state();
                 let s = state.settings.blocking_lock();
-                s.share_game
+                (s.share_game, s.hidden_games.clone())
             };
-            let now = if show { watch.tick() } else { Activity::default() };
+            let (now, running) = if show { watch.tick(&hidden) } else { Default::default() };
+            *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = running;
             let changed = {
                 let mut mine = MINE.lock().unwrap_or_else(|e| e.into_inner());
                 let changed = *mine != now;
@@ -255,7 +293,7 @@ mod rules {
 
 #[cfg(windows)]
 mod win {
-    use super::{clean_name, rules, small_png, Activity, ICON_PREFIX};
+    use super::{clean_name, is_hidden, rules, small_png, Activity, ICON_PREFIX};
     use std::collections::{HashMap, HashSet};
     use std::path::Path;
     use std::time::{Duration, Instant};
@@ -297,7 +335,8 @@ mod win {
     }
 
     impl Watch {
-        pub fn tick(&mut self) -> Activity {
+        /// (что показать друзьям, всё запущенное)
+        pub fn tick(&mut self, hidden: &[String]) -> (Activity, Vec<Activity>) {
             let windows = visible_windows();
             let front = foreground_pid();
             let mut pids: Vec<u32> = windows.keys().copied().collect();
@@ -308,15 +347,24 @@ mod win {
                     classes.insert(pid, self.class_of(&path, windows[&pid]));
                 }
             }
-            // игра: активная; иначе та, что уже была; иначе любая запущенная
-            let is_game = |pid: &u32| matches!(classes.get(pid), Some(Class::Game(_)));
+            let mut running: Vec<Activity> = Vec::new();
+            for pid in &pids {
+                if let Some(Class::Game(a)) = classes.get(pid) {
+                    if !running.iter().any(|r| r.name == a.name) {
+                        running.push(a.clone());
+                    }
+                }
+            }
+            // игра: активная; иначе та, что уже была; иначе любая запущенная.
+            // Скрытых для друзей будто нет
+            let is_game = |pid: &u32| matches!(classes.get(pid), Some(Class::Game(a)) if !is_hidden(&a.name, hidden));
             let game = [front, self.game_pid].into_iter().find(|p| is_game(p))
                 .or_else(|| pids.iter().copied().find(|p| is_game(p)));
             self.game_pid = game.unwrap_or(0);
             if let Some(Class::Game(a)) = game.and_then(|p| classes.get(&p)) {
-                return Activity { started: process_started(self.game_pid), ..a.clone() };
+                return (Activity { started: process_started(self.game_pid), ..a.clone() }, running);
             }
-            Activity::default()
+            (Activity::default(), running)
         }
 
         fn class_of(&mut self, path: &str, hwnd: isize) -> Class {
@@ -357,15 +405,18 @@ mod win {
             if !rules::looks_like_game(path, self.known_games.contains(key)) {
                 return Class::Ignore;
             }
-            let name = steam_name(path).or_else(|| epic_name(key)).map(|n| clean_name(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| {
-                let (description, product) = version_strings(path);
-                rules::pretty(path, &description, &product)
-            });
-            if name.is_empty() {
-                return Class::Ignore;
-            }
-            Class::Game(Activity { kind: "game".into(), name, icon: file_icon(path), ..Default::default() })
+            let a = describe(path);
+            if a.name.is_empty() { Class::Ignore } else { Class::Game(a) }
         }
+    }
+
+    /// Название и иконка программы — такими их видят друзья.
+    pub fn describe(path: &str) -> Activity {
+        let name = steam_name(path).or_else(|| epic_name(&path.to_ascii_lowercase())).map(|n| clean_name(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| {
+            let (description, product) = version_strings(path);
+            rules::pretty(path, &description, &product)
+        });
+        Activity { kind: "game".into(), name, icon: file_icon(path), ..Default::default() }
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -681,7 +732,10 @@ mod win {
                 show(w.class_of(p, 0), p);
             }
             let started = Instant::now();
-            let a = w.tick();
+            let (a, running) = w.tick(&[]);
+            // скрытое друзьям не показывается, а в списке настроек остаётся
+            let names: Vec<String> = running.iter().map(|r| r.name.to_uppercase()).collect();
+            assert_eq!(w.tick(&names), (Activity::default(), running));
             println!("статус: {} {}, проверка заняла {:?}", a.kind, a.name, started.elapsed());
             let age = chrono::Utc::now().timestamp_millis() - process_started(std::process::id());
             println!("время работы этого процесса: {age} мс");
@@ -695,7 +749,7 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_name, rules, small_png, Activity, ICON_PREFIX};
+    use super::{clean_name, is_hidden, rules, small_png, Activity, ICON_PREFIX};
     use base64::Engine;
 
     fn png_head(w: u32, h: u32) -> String {
@@ -703,6 +757,13 @@ mod tests {
         b.extend(w.to_be_bytes());
         b.extend(h.to_be_bytes());
         format!("{ICON_PREFIX}{}", base64::engine::general_purpose::STANDARD.encode(b))
+    }
+
+    #[test]
+    fn hidden_games_match_by_name() {
+        let hidden = vec!["Dota 2".to_string(), "Ведьмак".to_string()];
+        assert!(is_hidden("dota 2", &hidden) && is_hidden("ВЕДЬМАК", &hidden));
+        assert!(!is_hidden("Dota", &hidden) && !is_hidden("", &hidden));
     }
 
     #[test]

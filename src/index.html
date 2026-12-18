@@ -147,6 +147,11 @@
           <div class="card"><h3>Статус</h3>
             <label class="check" data-set-label="Показывать друзьям, во что я играю"><input type="checkbox" id="set-share-game" /> Показывать друзьям, во что я играю</label>
             <div class="muted">Название и иконка игры видны под твоим именем. Только доверенным контактам (со звёздочкой).</div>
+            <div id="game-privacy">
+              <h4>Какие игры и программы видны</h4>
+              <div id="game-list"></div>
+              <div class="row"><button id="btn-game-add" data-set-label="Скрыть игру или программу">Скрыть другую программу…</button></div>
+            </div>
           </div>
         </details>
 
@@ -646,7 +651,7 @@
 
 <div id="incoming-file-modal" class="hidden overlay"><div class="modal text"><h2>Входящий файл</h2><div class="muted">Отправитель: <b id="incoming-file-sender">—</b></div><div id="incoming-file-name" class="incoming-file-name">—</div><div class="muted" id="incoming-file-size">—</div><div class="row center"><button id="incoming-file-accept" class="primary">Принять</button><button id="incoming-file-reject" class="danger">Отклонить</button></div></div></div>
 
-<div id="prompt-modal" class="hidden overlay"><div class="modal text"><h2 id="prompt-title">Ввод</h2><input id="prompt-input" placeholder="" /><div class="row center"><button id="prompt-ok" class="primary">OK</button><button id="prompt-no">Отмена</button></div></div></div>
+<div id="prompt-modal" class="hidden overlay"><div class="modal gm"><button id="prompt-no" class="gm-close" title="Отмена" aria-label="Отмена"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2 id="prompt-title">Ввод</h2><input id="prompt-input" class="gm-name" maxlength="64" autocomplete="off" aria-labelledby="prompt-title" /><p id="prompt-hint" class="gm-hint hidden"></p><button id="prompt-ok" class="gm-save">Готово</button><button id="prompt-reset" class="gm-link hidden"></button></div></div>
 
 <div id="update-modal" class="hidden overlay stage-ov">
   <div class="stage-full" style="text-align:center;align-items:center;padding:40px">

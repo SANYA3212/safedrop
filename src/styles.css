@@ -84,9 +84,32 @@ body:not(.details-open) #details { display: none; }
 .act-time { flex-shrink: 0; }
 .act-ic { width: 16px; height: 16px; flex-shrink: 0; border-radius: 3px; object-fit: contain; }
 .contact .meta small .ic.act-ic, #rc-activity .ic.act-ic, #me-ip .ic.act-ic { width: 15px; height: 15px; }
+/* карандаш «переименовать»: у контакта под мышкой и у открытого */
+.c-edit { display: none; flex: none; place-items: center; position: relative; width: 28px; height: 28px; margin: -2px -2px -2px 0; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; transition: background-color .15s ease-out, color .15s ease-out; }
+.c-edit::after { content: ""; position: absolute; inset: -8px -6px; }
+.c-edit svg { width: 17px; height: 17px; }
+.contact:hover .c-edit, .contact.active .c-edit, .contact:focus-within .c-edit { display: grid; }
+.c-edit:hover, .c-edit:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 12%, transparent); }
+#me-ip.is-game { cursor: pointer; }
+#me-ip.is-game:hover { color: var(--text); }
+/* какие игры видят друзья */
+#game-privacy h4 { margin: 18px 0 8px; font-size: 13px; font-weight: 600; }
+#game-list { border-radius: 14px; overflow: hidden auto; max-height: 340px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.game-row { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 6px 12px; }
+.game-row + .game-row { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 9%, transparent); }
+.game-ic { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--muted); }
+.game-ic img, .game-ic svg { width: 28px; height: 28px; border-radius: 6px; object-fit: contain; }
+.game-who { flex: 1; min-width: 0; }
+.game-who b { display: block; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-who small { display: block; font-size: 12px; color: var(--muted); }
+.game-row.off .game-ic, .game-row.off .game-who b { opacity: .5; }
+#game-list .game-row button { flex: none; min-height: 34px; padding: 0 14px; border: 0; border-radius: 99px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; transition: background-color .15s ease-out; }
+#game-list .game-row button:hover { background: color-mix(in srgb, var(--text) 18%, transparent); }
+.game-empty { padding: 16px 14px; font-size: 13px; color: var(--muted); }
 .unread { font-size: 11px; font-weight: 800; background: var(--accent); border-radius: 99px; min-width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; padding: 0 6px; }
 .empty-hint { color: var(--muted); font-size: 13px; padding: 16px 8px; line-height: 1.6; }
 .empty-hint b { color: var(--text); }
+.empty-hint svg { vertical-align: -4px; }
 #me-card { display: flex; gap: 9px; align-items: center; margin: 10px; padding: 9px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
 .me-meta { flex: 1; min-width: 0; }
 .me-meta b { display: block; font-size: 13px; }
@@ -880,7 +903,7 @@ details.set-sec > .card:first-of-type { border-top: 0; }
 .live-join .pill-btn:active { transform: scale(.97); }
 .live-join svg { width: 16px; height: 16px; fill: currentColor; }
 /* выбор языка и обучение при первом запуске (tour.js) */
-#lang-first, #tour, #group-modal { --ease: cubic-bezier(.2,.8,.2,1); --sheet: color-mix(in srgb, var(--bg) 90%, #fff); --fill: color-mix(in srgb, var(--text) 8%, transparent); --sep: color-mix(in srgb, var(--text) 12%, transparent); --tour-font: "Segoe UI Variable Display", var(--font), sans-serif; }
+#lang-first, #tour, #group-modal, #prompt-modal { --ease: cubic-bezier(.2,.8,.2,1); --sheet: color-mix(in srgb, var(--bg) 90%, #fff); --fill: color-mix(in srgb, var(--text) 8%, transparent); --sep: color-mix(in srgb, var(--text) 12%, transparent); --tour-font: "Segoe UI Variable Display", var(--font), sans-serif; }
 #lang-first { z-index: 95; background: rgba(0,0,0,.5); backdrop-filter: blur(30px) saturate(150%); }
 .tour-sheet { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; width: 460px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow-y: auto; padding: 44px 48px 28px; border-radius: 28px; background: var(--sheet); color: var(--text); text-align: center; box-shadow: 0 0 0 .5px var(--sep), 0 30px 90px rgba(0,0,0,.5); }
 .tour-sheet h2 { margin: 0; font-family: var(--tour-font); font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -.022em; text-wrap: balance; }
@@ -950,6 +973,8 @@ body.call-screen #tour { display: none; }
 .gm .gm-name, .gm .gm-search { flex: none; box-sizing: border-box; width: 100%; max-width: none; margin: 0; border: 0; background: var(--fill); color: var(--text); font: inherit; }
 .gm .gm-name { min-height: 52px; margin-top: 18px; padding: 0 16px; border-radius: 16px; font-size: 18px; font-weight: 500; text-align: center; }
 .gm .gm-link:not(.hidden) + .gm-name { margin-top: 8px; }
+#prompt-modal .gm-name { margin-top: 0; }
+.gm-hint { margin: 12px 8px 0; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: balance; }
 .gm .gm-search { min-height: 38px; margin-top: 14px; padding: 0 14px; border-radius: 12px; font-size: 14px; }
 .gm .gm-name:focus, .gm .gm-search:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 #group-members { flex: 1 1 auto; box-sizing: border-box; width: 100%; min-height: 92px; max-height: 330px; overflow-y: auto; margin: 4px 0 0; text-align: left; }

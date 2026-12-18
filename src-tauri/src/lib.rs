@@ -162,15 +162,14 @@ async fn add_peer(
     if ip.is_empty() { return Err("empty ip".into()); }
     let mut g = state.peers.lock().await;
     if let Some(existing) = g.get_mut(&ip) {
-        if !name.trim().is_empty() { existing.name = name.trim().to_string(); }
+        if !name.trim().is_empty() { existing.rename(&name); }
         let p = existing.clone();
         drop(g);
         settings::persist_peers(&state);
         return Ok(p);
     }
-    let p = Peer {
-        ip: ip.clone(),
-        name: if name.trim().is_empty() { ip.clone() } else { name.trim().to_string() },
+    let mut p = Peer {
+        ip: ip.clone(), name: ip.clone(), device: String::new(),
         nickname: String::new(), avatar: String::new(), custom_avatar: String::new(),
         trusted: true, online: false, ping_ms: None, last_seen: None,
         supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
@@ -178,6 +177,7 @@ async fn add_peer(
         ips: vec![ip.clone()],
         version: String::new(),
     };
+    p.rename(&name);
     g.insert(ip.clone(), p.clone());
     drop(g);
     settings::persist_peers(&state);
@@ -199,7 +199,7 @@ async fn rename_peer(
 ) -> Result<(), String> {
     let mut g = state.peers.lock().await;
     if let Some(p) = g.get_mut(&ip) {
-        p.name = name;
+        p.rename(&name);
         drop(g);
         settings::persist_peers(&state);
         let peers: Vec<Peer> = state.peers.lock().await.values().cloned().collect();
@@ -442,7 +442,7 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
                 }
             } else {
                 g.insert(ip.clone(), Peer {
-                    ip: ip.clone(), name: ip.clone(), nickname: String::new(),
+                    ip: ip.clone(), name: ip.clone(), device: String::new(), nickname: String::new(),
                     avatar: String::new(), custom_avatar: String::new(),
                     trusted: false, online: true,
                     supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
@@ -3312,6 +3312,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, get_profile, save_profile, set_peer_avatar,
             get_my_ips, get_my_adapters, get_peers, add_peer,
+            activity::running_games, activity::pick_program,
             rename_peer, remove_peer, toggle_trust, ping_peer, scan_network,
             get_call_history, delete_call_records, add_call_record, notify_missed_call, save_chat_image,
             get_chat, send_chat, send_group_chat, send_chat_media, send_chat_read, save_voice_record, discard_voice_record, stage_chat_audio, discard_staged_audio, chat_audio_size, chat_edit, chat_react, chat_typing, sig_send, delete_msgs, clear_chat, open_mic_settings, set_busy,
