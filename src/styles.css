@@ -331,7 +331,7 @@ html.os-linux:not(.electron) select { -webkit-appearance: none; appearance: none
 /* модалки */
 .overlay { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; }
 .overlay.hidden { display: none; }
-.modal { background: var(--panel2); border: 1px solid var(--accent); border-radius: 22px; padding: 34px 44px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.modal { background: var(--panel2); border: 1px solid var(--line); box-shadow: 0 24px 70px rgba(0,0,0,.45); border-radius: 22px; padding: 34px 44px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #call-modal .modal { animation: ring 1.6s infinite; }
 @keyframes ring { 0%,100% { box-shadow: 0 0 0 0 rgba(91,140,255,.5); } 50% { box-shadow: 0 0 0 18px rgba(91,140,255,0); } }
 .modal h2 { margin: 10px 0 0; }
@@ -606,7 +606,8 @@ body.call-compact #vb-open { display: inline-grid; }
 #settings-acc { display: flex; flex-direction: column; gap: 8px; }
 /* ---------- настройки на весь экран (как в Discord) ---------- */
 #set-nav, #set-close { display: none; }
-#set-back-full { display: block; width: calc(100% - 24px); margin: 10px 12px 0; text-align: left; }
+#set-back-full { display: block; width: calc(100% - 24px); min-height: 36px; margin: 10px 12px 0; padding: 0 12px; border: 0; border-radius: 10px; background: var(--btn); color: var(--btn-text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background-color .15s ease-out; }
+#set-back-full:hover { background: var(--hover); }
 body.settings-full #set-back-full { display: none; }
 body.settings-full #layout { grid-template-columns: 264px 1fr !important; }
 /* «Внешний вид и темы» в боковой панели — только он */
@@ -867,34 +868,56 @@ details.set-sec > .card:first-of-type { border-top: 0; }
 .callrow .call-ic { flex: none; width: 38px; display: grid; place-items: center; color: var(--call); }
 .callrow .call-ic svg { width: 18px; height: 18px; fill: currentColor; }
 .callrow.bad .call-ic svg { transform: rotate(135deg); }
-.callrow > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.callrow b { color: var(--text); }
+.callrow > div { flex: 1; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.callrow b { color: var(--text); font-weight: 600; }
 .callrow .call-st { color: var(--call); }
 .callrow time { margin-left: 8px; font-size: 11px; white-space: nowrap; }
 /* кто в звонке группы, пока мы не в нём */
+#call-stage.live-preview { background: var(--card); border-color: var(--line); border-radius: var(--radius); padding: 16px 16px 18px; gap: 4px; }
 #call-stage.live-preview .mic-ic { display: none; }
-#call-stage.live-preview .vtile { width: var(--vtile-w, 150px); }
-.live-join { flex-basis: 100%; display: flex; justify-content: center; }
-.live-join svg { width: 17px; height: 17px; vertical-align: -3px; fill: currentColor; }
-/* обучение при первом запуске (tour.js) */
-#lang-first { z-index: 95; }
-#lang-first h2 { margin: 4px 0 0; }
-#lang-first .row { margin: 16px 0 8px; gap: 12px; }
-#tour { position: fixed; inset: 0; z-index: 85; pointer-events: none; }
+#call-stage.live-preview .vtile { width: 104px; padding: 6px 4px; gap: 4px; }
+#call-stage.live-preview .vtile:hover { background: transparent; }
+#call-stage.live-preview .vtile .ava.lg { width: 64px; height: 64px; margin-bottom: 4px; box-shadow: 0 0 0 1px var(--line); }
+#call-stage.live-preview .vtile .ava.lg > * { font-size: 22px; }
+#call-stage.live-preview .vtile b { font-weight: 600; }
+.live-join { flex-basis: 100%; display: flex; justify-content: center; margin-top: 10px; }
+.live-join .pill-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 22px; border: 0; font-size: 14px; font-weight: 600; animation: none; transition: background-color .15s ease-out, transform .15s ease-out; }
+.live-join .pill-btn:hover { background: #37ae66; }
+.live-join .pill-btn:active { transform: scale(.97); }
+.live-join svg { width: 16px; height: 16px; fill: currentColor; }
+/* выбор языка и обучение при первом запуске (tour.js) */
+#lang-first { z-index: 95; background: rgba(0,0,0,.45); backdrop-filter: blur(24px) saturate(140%); }
+#lang-first .modal { width: 340px; padding: 36px 24px 24px; gap: 0; border: 0; border-radius: 26px; box-shadow: 0 0 0 1px var(--line), 0 24px 70px rgba(0,0,0,.45); animation: tour-in .28s cubic-bezier(.2,.8,.2,1); }
+#lang-first h2 { margin: 16px 0 4px; font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+#lang-first p { margin: 0 0 24px; font-size: 14px; line-height: 1.5; }
+.lang-list { width: 100%; border-radius: 14px; overflow: hidden; background: var(--card); }
+.lang-list button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 50px; padding: 0 16px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; cursor: pointer; transition: background-color .15s ease-out; }
+.lang-list button + button { box-shadow: inset 0 1px 0 var(--line); }
+.lang-list button:hover, .lang-list button:focus-visible { background: var(--hover); outline: none; }
+.lang-list svg { color: var(--muted); }
+#tour { position: fixed; inset: 0; z-index: 85; pointer-events: none; overflow: hidden; }
 body.call-screen #tour { display: none; }
-.tour-shade { position: fixed; background: rgba(4,6,12,.66); pointer-events: auto; }
-.tour-ring { position: fixed; border-radius: 12px; box-shadow: 0 0 0 2px var(--accent), 0 0 22px var(--accent); transition: left .18s, top .18s, width .18s, height .18s; }
+.tour-shade { position: fixed; pointer-events: auto; }
+#tour.plain .tour-shade { background: rgba(0,0,0,.55); }
+.tour-ring { position: fixed; border-radius: 14px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.6), 0 0 0 200vmax rgba(0,0,0,.55); transition-property: left, top, width, height; transition-duration: .32s; transition-timing-function: cubic-bezier(.2,.8,.2,1); }
 .tour-ring.lock { pointer-events: auto; }
 .tour-ring.hidden, .tour-card .hidden { display: none; }
-.tour-card { position: fixed; width: 360px; max-width: calc(100vw - 24px); padding: 18px 20px 14px; border-radius: 16px; background: var(--panel2, #1b1e27); border: 1px solid var(--accent); box-shadow: 0 18px 50px rgba(0,0,0,.6); pointer-events: auto; }
-.tour-card h3 { margin: 0 0 6px; font-size: 17px; }
-.tour-card p { margin: 0 0 14px; line-height: 1.5; font-size: 14px; }
-.tour-nick { width: 100%; margin: 0 0 14px; }
-.tour-foot { display: flex; align-items: center; gap: 8px; }
-.tour-foot button { padding: 8px 14px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.tour-card { position: fixed; width: 350px; max-width: calc(100vw - 24px); padding: 22px 20px 14px; border-radius: 22px; overflow: hidden; background: var(--panel2); backdrop-filter: blur(30px) saturate(180%); box-shadow: 0 0 0 1px var(--line), 0 20px 60px rgba(0,0,0,.45); pointer-events: auto; animation: tour-in .28s cubic-bezier(.2,.8,.2,1); transition-property: left, top; transition-duration: .32s; transition-timing-function: cubic-bezier(.2,.8,.2,1); }
+@keyframes tour-in { from { opacity: 0; transform: translateY(8px); } }
+.tour-bar { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--card); }
+.tour-bar i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .32s cubic-bezier(.2,.8,.2,1); }
+.tour-card h3 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+.tour-card p { margin: 0 0 16px; line-height: 1.5; font-size: 14px; color: var(--muted); text-wrap: pretty; }
+.tour-nick { width: 100%; min-height: 42px; margin: 0 0 16px; padding: 0 14px; border-radius: 12px; font-size: 15px; }
+.tour-nick:focus { outline: none; border-color: var(--accent); }
+.tour-foot { display: flex; align-items: center; gap: 2px; }
+.tour-foot button { min-height: 38px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; transition: background-color .15s ease-out, color .15s ease-out, transform .15s ease-out; }
 .tour-foot button:hover { background: var(--hover); color: var(--text); }
-.tour-foot button.primary { background: var(--accent); color: #fff; font-weight: 700; }
-.tour-count { margin-right: auto; font-size: 12px; color: var(--muted); }
+.tour-foot button:active { transform: scale(.97); }
+.tour-foot button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+#tour .tour-foot button.primary { margin-left: 6px; padding: 0 18px; font-weight: 600; }
+.tour-count { margin-right: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-card, .tour-bar i, #lang-first .modal { transition: none; animation: none; } }
 
 #pending-audio { padding: 8px 16px 0; }
 .pending-audio-row { display:flex; align-items:center; gap:8px; }

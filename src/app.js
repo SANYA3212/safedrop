@@ -2731,6 +2731,11 @@ async function cameraStream(width = 1280, height = 720, fps = 30, deviceId = "")
     { video: true, audio: false },
   ]);
 }
+// камера включается только там, где видно её картинку: в разделе «Звонки»
+function syncCameraPreview() {
+  const want = document.body.classList.contains("details-open") && (isMobileUi() || setSection === "sec-call");
+  if (!want) stopCameraPreview(); else if (!camPreviewStream) previewCamera();
+}
 async function previewCamera() {
   const v = $("#cam-preview"); if (!v) return;
   stopCameraPreview();
@@ -5504,6 +5509,7 @@ function showSettingsSection(id) {
   const full = id !== "sec-appearance";
   document.body.classList.toggle("settings-full", full);
   document.body.classList.toggle("settings-side", !full);
+  syncCameraPreview();
   const inp = $("#set-search");
   if (inp?.value) { inp.value = ""; restoreSettingsSearch(); }
   if (full) {
@@ -5545,6 +5551,13 @@ function openSettingsAt(id) {
   if (!document.body.classList.contains("details-open")) $("#btn-details").click();
   showSettingsSection(id);
 }
+// раздел оформления: нужная группа открыта, остальные свёрнуты
+function openThemeGroup(id) {
+  openSettingsAt("sec-appearance");
+  accProgrammatic = true; // раскрыли мы, а не пользователь — не запоминаем
+  document.querySelectorAll("#sec-appearance .theme-group").forEach((d) => { d.open = d.id === id; });
+  setTimeout(() => { accProgrammatic = false; }, 0);
+}
 async function startTour() {
   tourState("go");
   closeSettings();
@@ -5558,7 +5571,7 @@ async function startTour() {
         renderMyAvatar();
       } catch (e) { toast("" + e, true); }
     },
-    actions: { openServer: () => openSettingsAt("sec-server"), closeSettings },
+    actions: { openSettings: openSettingsAt, openTheme: openThemeGroup, closeSettings },
   });
   tourState("done");
 }
@@ -5582,17 +5595,17 @@ $("#btn-tour").onclick = () => startTour();
 $("#peer-search").addEventListener("input", renderContacts);
 $("#btn-details").onclick = () => {
   const open = document.body.classList.toggle("details-open");
-  if (open) previewCamera(); else stopCameraPreview();
   // настройки открываются на весь экран (оформление — в боковой панели)
   if (open && !isMobileUi()) showSettingsSection(setSection === "sec-appearance" ? "sec-language" : setSection);
   if (!open) document.body.classList.remove("settings-full", "settings-side");
   // закрыли настройки — все разделы свёрнуты к следующему открытию
   if (!open) document.querySelectorAll("#details details[open]").forEach((d) => { d.open = false; });
+  syncCameraPreview();
 };
 try {
   navigator.mediaDevices?.addEventListener("devicechange", () => {
     refreshCameraList();
-    if (document.body.classList.contains("details-open")) previewCamera();
+    stopCameraPreview(); syncCameraPreview();
   });
 } catch {}
 async function quietCtxRefresh() {
