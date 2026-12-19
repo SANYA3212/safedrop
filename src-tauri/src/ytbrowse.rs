@@ -659,6 +659,11 @@ pub async fn ytb_notify(app: AppHandle, text: String, ok: bool) -> Result<(), St
         .map_err(|e| e.to_string())
 }
 
+/// Открыто ли окно браузера (спрятанное не считается).
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::SeqCst)
+}
+
 /// Текущее состояние для панели при загрузке.
 #[tauri::command]
 pub async fn ytb_state(app: AppHandle) -> Result<serde_json::Value, String> {

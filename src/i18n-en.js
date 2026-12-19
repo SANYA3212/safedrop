@@ -361,6 +361,8 @@ export const EN = {
 "Искать": "Search",
 "Искать во всех чатах": "Search all chats",
 "Искать обновления": "Check for updates",
+"Обновлять автоматически": "Update automatically",
+"Если вышло уже две новые версии или больше, SafeDrop обновится сам, без вопроса. Во время звонка, игры, передачи файла или пока ты пишешь сообщение он подождёт.": "If two or more new versions are out, SafeDrop updates itself without asking. It waits while you are in a call, playing a game, sending a file or writing a message.",
 "Использовать STUN-сервер Google": "Use Google's STUN server",
 "История звонков": "Call history",
 "История очищена": "History cleared",
@@ -1419,6 +1421,13 @@ export const EN_PATTERNS = [
 [
 "^Убрано\\ зависших\\ плиток:\\ ([\\s\\S]*?)$",
 "Stuck tiles removed: {0}",
+[
+0
+]
+],
+[
+"^SafeDrop\\ обновился\\ до\\ ([\\s\\S]*?)$",
+"SafeDrop has been updated to {0}",
 [
 0
 ]

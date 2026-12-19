@@ -307,6 +307,8 @@ pub struct Settings {
     pub sections_open: std::collections::HashMap<String, bool>, // settings accordion open state
     #[serde(default = "def_true")]
     pub auto_update: bool, // раз в минуту смотреть новый выпуск на GitHub
+    #[serde(default = "def_true")]
+    pub auto_install: bool, // отстал на две версии и больше — обновляться без вопроса
 }
 fn def_device() -> String { whoami_host() }
 fn def_duck_level() -> u8 { 30 }
@@ -428,6 +430,7 @@ impl Default for Settings {
             scan_manual: Vec::new(),
             sections_open: std::collections::HashMap::new(),
             auto_update: true,
+            auto_install: true,
         }
     }
 }

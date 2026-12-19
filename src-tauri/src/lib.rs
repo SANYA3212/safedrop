@@ -1442,6 +1442,10 @@ try {{
   Write-Log 'SafeDrop restarted'
 }} catch {{
   Write-Log "UPDATE ERROR: $($_.Exception.Message)"
+  # не вышло — вернуть прежнюю версию в работу: обновление могло идти без человека
+  if ((Test-Path -LiteralPath $appExe) -and -not (Get-Process -Name 'safedrop' -ErrorAction SilentlyContinue)) {{
+    Start-Process -FilePath $appExe -ErrorAction SilentlyContinue
+  }}
 }} finally {{
   # своя временная папка: копия установщика и этот скрипт
   Remove-Item -LiteralPath (Split-Path -Parent $PSCommandPath) -Recurse -Force -ErrorAction SilentlyContinue
@@ -3323,7 +3327,7 @@ pub fn run() {
             pick_files, pick_image, pick_bg_media, pick_folder, pick_audio, read_image_dataurl,
             clear_peers, scan_debug, factory_reset, open_firewall, set_ctx_menu, refresh_ctx_menu, get_pending_send,
             fix_mic_blocked, take_mic_reset_flag, clear_cache, open_mic_settings,
-            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, memory::ui_memory, memory::light_bg_video, activity::get_activity, ghupdate::check_github_update, ghupdate::download_github_update,
+            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, memory::ui_memory, memory::light_bg_video, activity::get_activity, ghupdate::check_github_update, ghupdate::update_busy, ghupdate::download_github_update,
             server_status, server_configure, server_trust_key, server_ice,
             pair_start, pair_cancel, pair_join,
             // браузер «вместе» — только на компьютере

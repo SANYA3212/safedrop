@@ -5,6 +5,7 @@ SafeDrop — P2P-приложение для Windows: файлы, чаты, гр
 ## Где что
 - `src-tauri/src/lib.rs` — команды Tauri и запуск (`main.rs` только вызывает `safedrop_lib::run()`; Android грузит ту же библиотеку); `signal.rs` — сигнальный канал (TCP 47832, TLS, одна JSON-строка на соединение, `process_frame`); `transfer.rs` / `quic.rs` — файлы (TCP 47831), докачка; `tls.rs` — ключи устройств, взаимный TLS, запомненные ключи (`pins.json`); `updsig.rs` — подпись обновлений; `state.rs` — структуры и пути файлов.
 - `src/app.js` — весь интерфейс (ES-модуль, 6000+ строк), `src/index.html`, `src/styles.css`, `src/tauri-shim.js` (демо-режим в браузере).
+- `ghupdate.rs` — обновления с GitHub: `behind` считает пропущенные выпуски, от двух — установка без вопроса (`auto_install`, в `app.js` — `ghBusyNow`, `update_busy`).
 - `memory.rs` — экономия памяти: уменьшенная копия видеофона (`bg-cache/`), режим WebView2 для спрятанного окна.
 - `build-release.bat` (Windows: exe + NSIS + подпись установщика).
 - `ident.rs` — один компьютер = один контакт: адреса с одним ключом устройства (`tls::pin_of`, у `sd-` — сам ID) склеиваются в `Peer.ips`; входящее сводится к первичному адресу (`canon` в начале `process_frame` и приёма файлов), исходящее идёт по живому адресу (`route` в `tls::connect`). Новые места, где контакт ищется по адресу, — через `ident::attach`/`canon`, а не `peers.get(ip)` по адресу соединения.

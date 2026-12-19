@@ -225,6 +225,8 @@ html.mobile label:has(> #set-autostart),
 html.mobile label:has(> #set-tray),
 html.mobile label:has(> #set-ctxmenu),
 html.mobile label:has(> #set-auto-update),
+html.mobile label:has(> #set-auto-install),
+html.mobile label:has(> #set-auto-install) + .muted,
 html.mobile #sec-system #win11-menu-row + .muted { display: none !important; }
 
 /* ---------- вход ---------- */

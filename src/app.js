@@ -612,6 +612,7 @@ async function loadAll() {
   $("#set-tray").checked = settings.minimize_to_tray;
   $("#set-ctxmenu").checked = !!settings.ctx_menu;
   if ($("#set-auto-update")) $("#set-auto-update").checked = settings.auto_update !== false;
+  ghAutoSync();
   if (hostOs === "windows") refreshWin11Menu();
   const st = $("#set-show-typing");
   if (st) st.checked = settings.show_typing !== false;
@@ -6668,9 +6669,46 @@ async function ghCheck(manual = false) {
     const r = await invoke("check_github_update");
     ghShow(r.available ? r.latest : null);
     if (status) status.textContent = r.available ? `На GitHub есть версия ${r.latest}` : `Последняя версия на GitHub — ${r.latest}, у тебя ${r.current}`;
+    if (r.available && r.behind >= 2 && ghAutoAllowed(r.latest) && !(await ghBusyNow())) await ghDownloadAndApply(r.latest, true);
   } catch (e) {
     if (status) status.textContent = "Не удалось проверить обновления: " + e;
   }
+}
+// Отстал на две версии и больше (галочка «Обновлять автоматически») — ставим
+// без вопроса, но только когда SafeDrop никому не нужен прямо сейчас.
+const GH_AUTO_KEY = "safedrop-auto-update"; // {ver, at} — последняя попытка
+const GH_AUTO_RETRY = 6 * 3600 * 1000;      // не вышло — эту же версию снова не раньше
+const GH_AUTO_IDLE = 60000;                 // столько в окне ничего не трогают
+let ghLastInput = Date.now();
+for (const ev of ["pointerdown", "pointermove", "keydown", "wheel"])
+  window.addEventListener(ev, () => { ghLastInput = Date.now(); }, { passive: true, capture: true });
+function ghAutoTried() {
+  try { return JSON.parse(localStorage.getItem(GH_AUTO_KEY)) || null; } catch { return null; }
+}
+function ghAutoAllowed(ver) {
+  if (settings?.auto_update === false || settings?.auto_install === false) return false;
+  const t = ghAutoTried();
+  return !(t && t.ver === ver && Math.abs(Date.now() - t.at) < GH_AUTO_RETRY);
+}
+async function ghBusyNow() {
+  if (inVoice() || voiceRecorder || Date.now() - ghLastInput < GH_AUTO_IDLE) return true;
+  if ($("#chat-input").value.trim() || !$("#confirm-modal").classList.contains("hidden")) return true;
+  if (!$("#call-modal").classList.contains("hidden")) return true;
+  try { return await invoke("update_busy"); } catch { return true; }
+}
+// Галочка «Обновлять автоматически» без поиска обновлений не работает.
+function ghAutoSync() {
+  const box = $("#set-auto-install");
+  if (!box) return;
+  box.checked = settings.auto_install !== false;
+  box.disabled = settings.auto_update === false;
+}
+// После обновления без вопроса сказать, что произошло.
+async function ghAutoReport() {
+  const t = ghAutoTried();
+  if (!t || cmpVer(await refreshMyVer(), t.ver) < 0) return;
+  localStorage.removeItem(GH_AUTO_KEY);
+  toast(`SafeDrop обновился до ${t.ver}`);
 }
 async function ghInstall() {
   const ver = ghLatest;
@@ -6679,13 +6717,21 @@ async function ghInstall() {
   const call = typeof inVoice === "function" && inVoice() ? " Звонок прервётся." : "";
   const yes = await askConfirm(`Обновить SafeDrop до ${ver}?`,
     `Сейчас стоит ${cur}. SafeDrop скачает установщик с GitHub, проверит его подпись, закроется, обновится и запустится снова.${call}`, "Да, обновить");
-  if (!yes) return;
+  if (yes) await ghDownloadAndApply(ver);
+}
+async function ghDownloadAndApply(ver, auto = false) {
+  if (ghBusy) return;
   ghBusy = true;
   const btn = $("#me-update");
   if (btn) btn.disabled = true;
   toast(`Скачиваю SafeDrop ${ver}…`);
   try {
+    if (auto) localStorage.setItem(GH_AUTO_KEY, JSON.stringify({ ver, at: Date.now() }));
     const path = await invoke("download_github_update", { version: ver });
+    if (auto && (settings?.auto_update === false || settings?.auto_install === false || await ghBusyNow())) { // пока качали, человек вернулся
+      localStorage.removeItem(GH_AUTO_KEY);
+      return;
+    }
     toast("Подпись верна — запускаю установщик…");
     await invoke("apply_update", { path, version: ver });
   } catch (e) {
@@ -6709,9 +6755,16 @@ async function ghInstall() {
   const box = $("#set-auto-update");
   if (box) box.onchange = () => {
     settings.auto_update = box.checked;
+    ghAutoSync();
     if (box.checked) ghCheck(); else { ghShow(null); const s = $("#upd-gh-status"); if (s) s.textContent = ""; }
     invoke("save_settings", { settings }).catch((err) => toast("Не сохранилось: " + err, true));
   };
+  const auto = $("#set-auto-install");
+  if (auto) auto.onchange = () => {
+    settings.auto_install = auto.checked;
+    invoke("save_settings", { settings }).catch((err) => toast("Не сохранилось: " + err, true));
+  };
+  setTimeout(() => ghAutoReport().catch(() => {}), 3000);
   $("#me-update")?.addEventListener("click", ghInstall);
   setTimeout(() => ghCheck(), 8000);
   setInterval(() => ghCheck(), 60000);
