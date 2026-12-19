@@ -291,6 +291,52 @@ function hexA(hex, a) {
 const BG_VIDEO_EXT = /\.(mp4|m4v|webm|mov|mkv)$/i;
 function isBgVideo(path) { return BG_VIDEO_EXT.test(path || ""); }
 let bgVideoSync = 0;
+// Окно спрятано дольше BG_FREE_MS — отдаём видеопамять фона и кэши WebView2;
+// показали — возвращаем с того же места.
+const BG_FREE_MS = 20000;
+let bgHiddenAt = 0, uiMemoryLow = false;
+function bgVideoLoad(v, src) {
+  const at = v.dataset.src ? v.currentTime : 0; // тот же ролик, но лёгкая копия — продолжаем с места
+  v.dataset.src = src;
+  if (v.dataset.freed) return; // окно спрятано: загрузится при показе
+  v.src = tauriFile(src);
+  if (at > 0) v.currentTime = at;
+  if (!uiPaused) v.play().catch(() => {}); // новый src сам не продолжает
+}
+function bgVideoFree(v) {
+  if (!v || v.dataset.freed) return;
+  v.dataset.freed = "1"; v.dataset.at = v.currentTime;
+  v.pause(); v.removeAttribute("src"); v.load();
+}
+function bgVideoBack(v) {
+  if (!v || !v.dataset.freed) return;
+  delete v.dataset.freed;
+  if (!v.dataset.src) return;
+  v.src = tauriFile(v.dataset.src);
+  v.currentTime = Number(v.dataset.at) || 0;
+  if (!uiPaused) v.play().catch(() => {});
+}
+function syncMemory(gone) {
+  if (!gone) bgHiddenAt = 0;
+  else if (!bgHiddenAt) bgHiddenAt = Date.now();
+  const free = gone && Date.now() - bgHiddenAt >= BG_FREE_MS;
+  const v = $("#bg-video");
+  if (free) bgVideoFree(v); else bgVideoBack(v);
+  const low = free && !inVoice(); // во время звонка страницу не ужимаем
+  if (low === uiMemoryLow) return;
+  uiMemoryLow = low;
+  invoke("ui_memory", { low }).catch(() => {});
+}
+// Ролик больше 1080p ядро один раз пережимает в лёгкую копию. Готовую берём
+// сразу; если её ещё делают — пока играет оригинал.
+async function bgVideoPick(v, path) {
+  const light = invoke("light_bg_video", { path }).catch(() => path);
+  const mine = (p) => p && v.isConnected && v.dataset.path === path && v.dataset.src !== p;
+  const first = await Promise.race([light, new Promise((r) => setTimeout(r, 700, path))]);
+  if (mine(first || path)) { bgVideoLoad(v, first || path); syncBgVideo(); }
+  const best = await light;
+  if (mine(best)) { bgVideoLoad(v, best); syncBgVideo(); }
+}
 function setBgVideo(path) {
   let v = $("#bg-video");
   if (!path) {
@@ -302,10 +348,14 @@ function setBgVideo(path) {
     v.id = "bg-video";
     v.muted = true; v.loop = true; v.playsInline = true; v.disablePictureInPicture = true;
     v.setAttribute("aria-hidden", "true");
-    v.onerror = () => toast("Видео для фона не открывается: " + fileName(v.dataset.path || ""), true);
+    v.onerror = () => {
+      // лёгкая копия испорчена или удалена — играем сам ролик
+      if (v.dataset.src && v.dataset.src !== v.dataset.path) return bgVideoLoad(v, v.dataset.path);
+      toast("Видео для фона не открывается: " + fileName(v.dataset.path || ""), true);
+    };
     $("#bg").appendChild(v);
   }
-  if (v.dataset.path !== path) { v.dataset.path = path; v.src = tauriFile(path); }
+  if (v.dataset.path !== path) { v.dataset.path = path; delete v.dataset.src; v.dataset.at = 0; void bgVideoPick(v, path); }
   syncBgVideo();
 }
 async function bgWindowHidden() {
@@ -326,8 +376,9 @@ async function syncBgVideo() {
   if (gen !== bgVideoSync) return;
   const gone = document.hidden || hidden;
   setUiHidden(gone, gone || (!!fullscreen && !focused));
+  syncMemory(gone);
   const v = $("#bg-video");
-  if (!v) return;
+  if (!v || !v.getAttribute("src")) return;
   if (uiPaused) { if (!v.paused) v.pause(); }
   else if (v.paused) v.play().catch(() => {});
 }

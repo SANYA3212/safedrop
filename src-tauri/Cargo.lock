@@ -3647,6 +3647,7 @@ dependencies = [
  "uuid",
  "walkdir",
  "webkit2gtk",
+ "webview2-com",
  "windows",
  "zip",
 ]

@@ -11,8 +11,9 @@
 //! применяет через `ytb_remote_nav`. Чтобы не было эха, адрес, открытый по
 //! команде участника, помечается в событии как `remote`.
 //!
-//! Крестик окно не уничтожает, а прячет (`shut`): повторное открытие —
-//! мгновенное, без создания нового WebView2.
+//! Крестик окно прячет (`shut`): повторное открытие — мгновенное, без создания
+//! нового WebView2. Не открыли снова за `KEEP_CLOSED` — окно уничтожается:
+//! спрятанные страницы занимают больше 100 МБ.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -41,6 +42,10 @@ static OPEN: AtomicBool = AtomicBool::new(false);
 /// Поколение фоновых циклов (адрес, медиа, «вместе»). Цикл живёт, пока его
 /// номер равен текущему; закрытие окна и новый запуск делают старые устаревшими.
 static WATCH_GEN: AtomicU64 = AtomicU64::new(0);
+/// Сколько держать закрытое окно наготове, прежде чем освободить его память.
+const KEEP_CLOSED: Duration = Duration::from_secs(60);
+/// Открытие и уничтожение окна — строго по очереди.
+static LIFE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Пользователь сам выключил «Листать вместе»: чужие переходы не подхватываем.
 static OPT_OUT: AtomicBool = AtomicBool::new(false);
 /// Время последнего клика/нажатия клавиши на странице (мс, как Date.now()).
@@ -308,7 +313,7 @@ fn build_window(app: &AppHandle, start: Url) -> Result<(), String> {
     win.on_window_event(move |e| match e {
         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => layout(&app_ev),
         WindowEvent::CloseRequested { api, .. } => {
-            // не уничтожаем: следующее открытие будет мгновенным
+            // пока только прячем: следующее открытие будет мгновенным
             api.prevent_close();
             shut(&app_ev);
         }
@@ -338,7 +343,8 @@ fn start_watchers(app: &AppHandle) {
 /// стартовую — звук и видео замолкают), выключить «вместе» и чат.
 fn shut(app: &AppHandle) {
     OPEN.store(false, Ordering::Relaxed);
-    WATCH_GEN.fetch_add(1, Ordering::SeqCst); // фоновые циклы остановятся
+    let gen = WATCH_GEN.fetch_add(1, Ordering::SeqCst) + 1; // фоновые циклы остановятся
+    free_later(app.clone(), gen);
     LAST_INPUT.store(0, Ordering::Relaxed);
     SHARE.store(false, Ordering::Relaxed);
     CHAT_OPEN.store(false, Ordering::Relaxed);
@@ -358,6 +364,29 @@ fn shut(app: &AppHandle) {
     let _ = app.emit_to(EventTarget::webview(BAR), "ytb-chat-state", serde_json::json!({ "open": false }));
     let _ = app.emit_to(EventTarget::webview(BAR), "ytb-people", serde_json::json!([]));
     let _ = app.emit_to(EventTarget::webview_window("main"), "ytb-closed", ());
+}
+
+/// Уничтожить закрытое окно, если его так и не открыли снова.
+fn free_later(app: AppHandle, gen: u64) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(KEEP_CLOSED).await;
+        let _life = LIFE.lock().await;
+        // номер сменился — окно с тех пор открывали или закрывали ещё раз
+        if OPEN.load(Ordering::SeqCst) || WATCH_GEN.load(Ordering::SeqCst) != gen {
+            return;
+        }
+        let Some(win) = app.get_window(WIN) else { return };
+        if win.destroy().is_err() {
+            return;
+        }
+        // окно исчезает не сразу: новое с тем же именем создавать рано
+        for _ in 0..100 {
+            if app.get_window(WIN).is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
 }
 
 /// Закрыть окно браузера (кнопка «Закрыть у всех» у участника звонка).
@@ -391,6 +420,7 @@ pub async fn ytb_open(app: AppHandle, url: Option<String>, remote: Option<bool>)
             mark_remote(u);
         }
     }
+    let _life = LIFE.lock().await;
     if let Some(win) = app.get_window(WIN) {
         if let (Some(u), Some(view)) = (target, app.get_webview(VIEW)) {
             view.navigate(u).map_err(|e| e.to_string())?;
