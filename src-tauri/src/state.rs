@@ -309,12 +309,18 @@ pub struct Settings {
     pub auto_update: bool, // раз в минуту смотреть новый выпуск на GitHub
     #[serde(default = "def_true")]
     pub auto_install: bool, // отстал на две версии и больше — обновляться без вопроса
+    #[serde(default = "def_bg_video_height")]
+    pub bg_video_height: u32, // качество видеофона: 480 | 720 | 1080, 0 — как в файле
+    #[serde(default = "def_bg_video_fps")]
+    pub bg_video_fps: u32, // кадров в секунду не больше, 0 — как в файле
 }
 fn def_device() -> String { whoami_host() }
 fn def_duck_level() -> u8 { 30 }
 fn def_port() -> u16 { 47831 }
 fn def_sig_port() -> u16 { 47832 }
 fn def_true() -> bool { true }
+fn def_bg_video_height() -> u32 { 720 }
+fn def_bg_video_fps() -> u32 { 30 }
 fn def_limit() -> u64 { 500 }
 fn def_vol() -> u16 { 100 }
 fn def_gate() -> u8 { 12 }
@@ -431,6 +437,8 @@ impl Default for Settings {
             sections_open: std::collections::HashMap::new(),
             auto_update: true,
             auto_install: true,
+            bg_video_height: def_bg_video_height(),
+            bg_video_fps: def_bg_video_fps(),
         }
     }
 }

@@ -2922,6 +2922,11 @@ fn fit_to_screen(w: &tauri::WebviewWindow) {
 /// Точка входа: на Windows её вызывает `main.rs`, на Android — сама система.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // отдельный процесс, который только уменьшает видеофон
+    #[cfg(windows)]
+    if memory::child() {
+        return;
+    }
     // до запуска потоков и WebKit: в AppImage вернуть GStreamer системные плагины
     #[cfg(target_os = "linux")]
     linuxaudio::fix_appimage_gstreamer();

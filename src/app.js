@@ -286,22 +286,36 @@ function hexA(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 // ---------- видео на фоне окна ----------
-// Без звука, по кругу. Пока окно свёрнуто или спрятано в трей, видео стоит на
-// паузе: не декодируется и не грузит процессор/видеокарту.
+// Без звука, по кругу. Видео стоит на паузе (не декодируется и не грузит
+// процессор/видеокарту), пока окно свёрнуто, спрятано в трей или открыто на
+// основном экране без дела: не в фокусе и мышка не над ним. На втором экране
+// играет и без фокуса.
 const BG_VIDEO_EXT = /\.(mp4|m4v|webm|mov|mkv)$/i;
 function isBgVideo(path) { return BG_VIDEO_EXT.test(path || ""); }
 let bgVideoSync = 0;
 // Окно спрятано дольше BG_FREE_MS — отдаём видеопамять фона и кэши WebView2;
-// показали — возвращаем с того же места.
+// показали — возвращаем с того же места. Видно, но без дела — только кэши.
 const BG_FREE_MS = 20000;
-let bgHiddenAt = 0, uiMemoryLow = false;
+let bgHiddenAt = 0, bgIdleAt = 0, uiMemoryLow = false;
+let bgPaused = false, bgHover = false;
+document.documentElement.addEventListener("pointerenter", () => { bgHover = true; syncBgVideo(); });
+document.documentElement.addEventListener("pointerleave", () => { bgHover = false; syncBgVideo(); });
+// Окно на основном (или единственном) экране. Не узнали — считаем, что нет:
+// лучше лишний раз играть, чем замереть на виду.
+async function bgOnMainScreen() {
+  const api = window.__TAURI__?.window;
+  try {
+    const [cur, main] = await Promise.all([api.currentMonitor(), api.primaryMonitor()]);
+    return !!cur && !!main && cur.position.x === main.position.x && cur.position.y === main.position.y;
+  } catch { return false; }
+}
 function bgVideoLoad(v, src) {
   const at = v.dataset.src ? v.currentTime : 0; // тот же ролик, но лёгкая копия — продолжаем с места
   v.dataset.src = src;
   if (v.dataset.freed) return; // окно спрятано: загрузится при показе
   v.src = tauriFile(src);
   if (at > 0) v.currentTime = at;
-  if (!uiPaused) v.play().catch(() => {}); // новый src сам не продолжает
+  if (!bgPaused) v.play().catch(() => {}); // новый src сам не продолжает
 }
 function bgVideoFree(v) {
   if (!v || v.dataset.freed) return;
@@ -314,32 +328,49 @@ function bgVideoBack(v) {
   if (!v.dataset.src) return;
   v.src = tauriFile(v.dataset.src);
   v.currentTime = Number(v.dataset.at) || 0;
-  if (!uiPaused) v.play().catch(() => {});
+  if (!bgPaused) v.play().catch(() => {});
 }
-function syncMemory(gone) {
+function syncMemory(gone, idle) {
   if (!gone) bgHiddenAt = 0;
   else if (!bgHiddenAt) bgHiddenAt = Date.now();
+  if (!gone && !idle) bgIdleAt = 0;
+  else if (!bgIdleAt) bgIdleAt = Date.now();
   const free = gone && Date.now() - bgHiddenAt >= BG_FREE_MS;
   const v = $("#bg-video");
   if (free) bgVideoFree(v); else bgVideoBack(v);
-  const low = free && !inVoice(); // во время звонка страницу не ужимаем
+  const low = bgIdleAt > 0 && Date.now() - bgIdleAt >= BG_FREE_MS && !inVoice(); // во время звонка страницу не ужимаем
   if (low === uiMemoryLow) return;
   uiMemoryLow = low;
   invoke("ui_memory", { low }).catch(() => {});
 }
-// Ролик больше 1080p ядро один раз пережимает в лёгкую копию. Готовую берём
-// сразу; если её ещё делают — пока играет оригинал.
+// Ролик больше или чаще, чем выбрано в «Оформлении», ядро один раз пережимает в
+// лёгкую копию. Готовую берём сразу; если её ещё делают — пока играет то, что
+// играло (сменили качество), или оригинал.
+let bgVideoAsk = 0;
+const BG_VIDEO_NOTE = "Чем меньше качество и кадров, тем меньше памяти занимает фон. Сам файл не меняется.";
+function bgVideoLimit() { return { height: settings.bg_video_height ?? 720, fps: settings.bg_video_fps ?? 30 }; }
 async function bgVideoPick(v, path) {
-  const light = invoke("light_bg_video", { path }).catch(() => path);
-  const mine = (p) => p && v.isConnected && v.dataset.path === path && v.dataset.src !== p;
-  const first = await Promise.race([light, new Promise((r) => setTimeout(r, 700, path))]);
-  if (mine(first || path)) { bgVideoLoad(v, first || path); syncBgVideo(); }
+  const ask = ++bgVideoAsk;
+  const light = invoke("light_bg_video", { path, ...bgVideoLimit() }).catch(() => path);
+  const mine = (p) => p && ask === bgVideoAsk && v.isConnected && v.dataset.path === path && v.dataset.src !== p;
+  const first = await Promise.race([light, new Promise((r) => setTimeout(r, 700, null))]);
+  const now = first || v.dataset.src || path;
+  if (mine(now)) { bgVideoLoad(v, now); syncBgVideo(); }
+  if (!first && ask === bgVideoAsk) $("#bg-video-note").textContent = "Готовлю видео, это займёт несколько секунд…";
   const best = await light;
   if (mine(best)) { bgVideoLoad(v, best); syncBgVideo(); }
+  if (ask === bgVideoAsk) $("#bg-video-note").textContent = BG_VIDEO_NOTE;
+}
+// Списки «Качество видео» и «Кадров в секунду»: показать выбор, включить для видео.
+function bgVideoControls(isVideo) {
+  const { height, fps } = bgVideoLimit();
+  for (const [id, value] of [["#bg-video-height", height], ["#bg-video-fps", fps]]) { $(id).value = String(value); $(id).disabled = !isVideo; }
 }
 function setBgVideo(path) {
   let v = $("#bg-video");
   if (!path) {
+    bgVideoAsk++; // копию, которую ещё делают, уже не ждём
+    $("#bg-video-note").textContent = BG_VIDEO_NOTE;
     if (v) { v.pause(); v.removeAttribute("src"); v.load(); v.remove(); } // отпустить декодер и буферы
     return;
   }
@@ -373,13 +404,15 @@ async function syncBgVideo() {
     invoke("fullscreen_app_running").catch(() => false),
     w?.isFocused ? w.isFocused().catch(() => document.hasFocus()) : document.hasFocus(),
   ]);
-  if (gen !== bgVideoSync) return;
   const gone = document.hidden || hidden;
+  const idle = !gone && !focused && !bgHover && await bgOnMainScreen();
+  if (gen !== bgVideoSync) return;
   setUiHidden(gone, gone || (!!fullscreen && !focused));
-  syncMemory(gone);
+  bgPaused = uiPaused || idle;
+  syncMemory(gone, idle);
   const v = $("#bg-video");
   if (!v || !v.getAttribute("src")) return;
-  if (uiPaused) { if (!v.paused) v.pause(); }
+  if (bgPaused) { if (!v.paused) v.pause(); }
   else if (v.paused) v.play().catch(() => {});
 }
 document.addEventListener("visibilitychange", syncBgVideo);
@@ -467,6 +500,7 @@ function applyTheme() {
   $("#th-bg-gradient-angle-v").textContent = `${$("#th-bg-gradient-angle").value}°`;
   $("#bg-gradient-preview").style.background = t.bg_gradient;
   $("#th-bg-image-name").textContent = t.bg_image ? (isBgVideo(t.bg_image) ? "Видео: " : "") + fileName(t.bg_image) : "Картинка или видео не выбраны";
+  bgVideoControls(t.bg_mode === "image" && isBgVideo(t.bg_image));
   // Не скрываем поля режима: поиск по настройкам должен находить их всегда.
   document.querySelectorAll("[data-theme-bg]").forEach((el) => { el.disabled = el.dataset.themeBg !== t.bg_mode; });
   document.querySelectorAll("[data-theme-button-gradient]").forEach((el) => { el.disabled = t.button_mode === "color"; });
@@ -1565,11 +1599,64 @@ function renderPinned() {
   }
 }
 
+// Картинки чата далеко от видимой части не загружаем: сотня распакованных
+// занимает больше 70 МБ. На их месте — пустая картинка тех же размеров, поэтому
+// прокрутка не прыгает; за три экрана до показа ставится настоящая.
+// Размер картинки [ширина, высота] из начала файла; не разобрали — null.
+function dataImageSize(src) {
+  try {
+    const bin = atob(src.slice(src.indexOf(",") + 1, src.indexOf(",") + 1 + 65536).replace(/=+$/, "").replace(/^((?:.{4})*).{1,3}$/, "$1"));
+    const c = (i) => bin.charCodeAt(i), be = (i) => (c(i) << 8) | c(i + 1), le = (i) => c(i) | (c(i + 1) << 8);
+    let size = null;
+    if (bin.startsWith("\x89PNG")) size = [be(16) * 65536 + be(18), be(20) * 65536 + be(22)];
+    else if (bin.startsWith("GIF8")) size = [le(6), le(8)];
+    else if (bin.startsWith("RIFF") && bin.slice(8, 15) === "WEBPVP8") {
+      const kind = bin[15];
+      if (kind === "X") size = [1 + le(24) + c(26) * 65536, 1 + le(27) + c(29) * 65536];
+      else if (kind === "L") size = [1 + (le(21) & 0x3fff), 1 + ((le(22) >> 6) | ((c(24) & 15) << 10))];
+      else size = [le(26) & 0x3fff, le(28) & 0x3fff];
+    } else if (c(0) === 0xff && c(1) === 0xd8) {
+      for (let i = 2; i + 9 < bin.length && c(i) === 0xff;) {
+        const kind = c(i + 1);
+        if (kind === 0xff) { i++; continue; }
+        if (kind >= 0xc0 && kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(kind)) { size = [be(i + 7), be(i + 5)]; break; }
+        i += 2 + be(i + 2);
+      }
+    }
+    return size && size.every((v) => v > 0 && v <= 65535) ? size : null;
+  } catch { return null; }
+}
+// Прозрачный GIF: размеры любые, а весит 43 байта.
+function blankImage([w, h]) {
+  return "data:image/gif;base64," + btoa(String.fromCharCode(71, 73, 70, 56, 57, 97, w & 255, w >> 8, h & 255, h >> 8, 128, 0, 0, 0, 0, 0, 255, 255, 255, 33, 249, 4, 1, 0, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0, 59));
+}
+const chatImgObserver = new IntersectionObserver((entries) => {
+  for (const { target: img, isIntersecting } of entries) {
+    if (!img.isConnected) chatImgObserver.unobserve(img);
+    else if (isIntersecting && img._sdOff) { img._sdOff = false; img.src = img._sdSrc; }
+    else if (!isIntersecting && !img._sdOff && img._sdSize && img.offsetWidth) { img._sdOff = true; img.src = blankImage(img._sdSize); }
+  }
+}, { root: $("#messages"), rootMargin: "300% 0px" });
+function watchChatImg(img, src) {
+  img._sdSrc = src;
+  img._sdSize = dataImageSize(src);
+  img._sdOff = !!img._sdSize;
+  img.src = img._sdOff ? blankImage(img._sdSize) : src;
+  img.addEventListener("load", () => {
+    if (img._sdOff) return;
+    const [w, h] = img._sdSize || [];
+    if (w === img.naturalWidth && h === img.naturalHeight) return;
+    img._sdSize = img.naturalWidth <= 65535 && img.naturalHeight <= 65535 ? [img.naturalWidth, img.naturalHeight] : null; // повёрнутое фото: стороны поменялись
+    chatLayout?.();
+  });
+  chatImgObserver.observe(img);
+}
+
 function buildRow(m, p, g, myLetter, myNick, quote = quoteOf(m), avatar = rowAvatar(m, p, g, myLetter)) {
   const me = !!m.from_me;
   const { av, letter } = avatar;
   const images = msgImages(m);
-  const imgsHTML = images.length ? `<div class="chat-imgs">${images.map((src, i) => `<img class="chat-img" data-i="${i}" src="${esc(safeImg(src))}" />`).join("")}</div>` : "";
+  const imgsHTML = images.length ? `<div class="chat-imgs">${images.map((_, i) => `<img class="chat-img" data-i="${i}" />`).join("")}</div>` : "";
   const editMark = m.edited_at ? `<span class="medit">изм.</span>` : "";
   const d = document.createElement("div");
   d.className = "msgrow" + (me ? " me" : "");
@@ -1578,7 +1665,11 @@ function buildRow(m, p, g, myLetter, myNick, quote = quoteOf(m), avatar = rowAva
   d.querySelector(".ava.sm > span")._sdHtml = avaInner(av, letter);
   d._sdQuoteHtml = quoteHTML(quote);
   d._sdReactionsHtml = reactionsHTML(m, myNick);
-  d.querySelectorAll(".chat-img").forEach((img) => { img.onclick = () => openImg(images[Number(img.dataset.i)]); });
+  d.querySelectorAll(".chat-img").forEach((img) => {
+    const src = images[Number(img.dataset.i)];
+    img.onclick = () => openImg(src);
+    watchChatImg(img, safeImg(src));
+  });
   if (m.audio) d.querySelector(".mbody").insertBefore(isChatVideo(m.audio) ? createVideoPlayer(m.audio) : createAudioPlayer(m.audio), d.querySelector(".mbody > p"));
   d.querySelector(".mdel").onclick = () => openDel({ mode: "msg", id: m.id, mine: me });
   d.oncontextmenu = (e) => { e.preventDefault(); openMsgMenu(e, m); };
@@ -6515,6 +6606,12 @@ $("#btn-bg-pick").onclick = async () => {
     settings.theme = { ...collectTheme(), bg_mode: "image", bg_image: path };
     applyTheme(); await invoke("save_settings", { settings }); toast("Фон установлен <svg class='ic' viewBox='0 0 24 24'><path d='M9,16.17,4.83,12l-1.42,1.41L9,19,21,7l-1.41-1.41Z'/></svg>");
   } catch (e) { toast("" + e, true); }
+};
+for (const [id, key] of [["#bg-video-height", "bg_video_height"], ["#bg-video-fps", "bg_video_fps"]]) $(id).onchange = (e) => {
+  settings[key] = Number(e.target.value);
+  const v = $("#bg-video");
+  if (v) void bgVideoPick(v, v.dataset.path);
+  invoke("save_settings", { settings }).catch((err) => toast("Не сохранилось: " + err, true));
 };
 $("#btn-bg-clear").onclick = async () => {
   settings.theme = { ...collectTheme(), bg_mode: "gradient", bg_image: "" };
