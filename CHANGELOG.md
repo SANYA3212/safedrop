@@ -6,6 +6,8 @@
 
 ## [Не выпущено]
 
+## [0.3.52] — 2026-12-20
+
 ### Добавлено
 - SafeDrop обновляется сам, без вопроса, если вышло уже две новые версии или больше. Он ждёт, пока закончатся звонок, игра, передача файла или браузер и пока ты минуту ничего не трогаешь в окне. Выключить можно галочкой «Обновлять автоматически» в «Обновления и о программе». Если отстал на одну версию, всё как раньше: зелёная кнопка и вопрос.
 - Качество видео на фоне (480p, 720p, 1080p или как в файле) и число кадров в секунду (15, 24, 30, 60 или как в файле) можно выбрать в «Оформлении», рядом с выбором фона. Чем меньше, тем меньше памяти занимает SafeDrop.
@@ -18,6 +20,17 @@
   - если окно на основном экране не в фокусе и мышка не над ним, видеофон встаёт на паузу, а через 20 секунд возвращается лишняя память. На втором экране видео продолжает играть;
   - картинки в чате, до которых ещё далеко прокручивать, не занимают память. Когда к ним подходишь, они возвращаются сами;
   - когда окно свёрнуто или спрятано в трей, видеофон выгружается, а лишняя память возвращается системе. Сообщения и звонки приходят как обычно.
+
+### English
+- **Less memory.**
+  - The built-in browser is unloaded a minute after you close it. It used to hold more than 100 MB until you quit SafeDrop.
+  - A large background video is converted once into a lighter copy, 720p and 30 frames by default. Your file does not change. Videos longer than three minutes play as they are.
+  - Chat pictures far from the part you are reading are not loaded until you scroll near them.
+  - When the window is minimized or in the tray, the background video is unloaded and spare memory goes back to Windows. Messages and calls still arrive.
+- **Background video quality.** Choose the quality (480p, 720p, 1080p or same as the file) and the frames per second (15, 24, 30, 60 or same as the file) in the appearance settings, next to the background. Lower values use less memory.
+- **The background video pauses** when SafeDrop is on the main screen, not in focus and the pointer is not over it. On a second screen it keeps playing.
+- **Automatic updates.** If you are two or more versions behind, SafeDrop updates without asking. It waits until a call, game, file transfer or browser session is over and you have not touched the window for a minute. You can turn this off with the **Update automatically** checkbox in the updates section of Settings.
+- Fixed: if an update fails to install, SafeDrop starts again on the old version instead of staying closed.
 
 ## [0.3.51] — 2026-12-18
 
