@@ -644,6 +644,13 @@ pub fn backup_legacy_format(app_dir: &Path, chats: &Chats) {
 mod tests {
     use super::*;
 
+    /// `load` пользуется общим `store()`: в программе он один и загрузка одна,
+    /// а тесты идут параллельно и стирали бы записи друг друга.
+    fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn tmpdir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("safedrop-chatstore-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
@@ -670,6 +677,7 @@ mod tests {
 
     #[test]
     fn round_trip_with_inline_image() {
+        let _one = one_at_a_time();
         let dir = tmpdir("rt");
         let st = Store::new();
         let mut chats = Chats::new();
@@ -709,6 +717,7 @@ mod tests {
 
     #[test]
     fn migrates_legacy_file() {
+        let _one = one_at_a_time();
         let dir = tmpdir("mig");
         let url = png_url();
         let mut chats = Chats::new();
@@ -728,6 +737,7 @@ mod tests {
 
     #[test]
     fn leftover_legacy_next_to_chats_dir_is_merged() {
+        let _one = one_at_a_time();
         let dir = tmpdir("mrg");
         let st = Store::new();
         let mut chats = Chats::new();
@@ -793,6 +803,7 @@ mod tests {
 
     #[test]
     fn bad_file_disables_gc() {
+        let _one = one_at_a_time();
         let dir = tmpdir("badgc");
         let st = Store::new();
         let mut chats = Chats::new();
@@ -826,6 +837,7 @@ mod tests {
 
     #[test]
     fn deleted_message_image_is_removed_after_save() {
+        let _one = one_at_a_time();
         let dir = tmpdir("gcsave");
         let st = Store::new();
         let mut chats = Chats::new();
@@ -856,6 +868,7 @@ mod tests {
 
     #[test]
     fn gc_keeps_referenced_media_only() {
+        let _one = one_at_a_time();
         let dir = tmpdir("gc");
         let st = Store::new();
         let mut chats = Chats::new();
