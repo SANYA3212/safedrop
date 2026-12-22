@@ -5075,7 +5075,7 @@ function onGroupCallState(v) {
   if (v.active) {
     if (!e || (v.session && e.session && e.session !== v.session)) e = groupCallLive[gid] = { since: Date.now(), session: v.session || "", name: v.name || "", initiator: v.initiator || "", by: {} };
     if (v.name) e.name = v.name;
-    e.by[ip] = { members: Array.isArray(v.members) ? v.members.filter((m) => typeof m === "string") : [], at: Date.now() };
+    e.by[ip] = { members: groupCallMembersOf(gid, v), at: Date.now() };
   } else if (e) {
     delete e.by[ip];
     for (const r of Object.values(e.by)) r.members = r.members.filter((m) => groupPeerIp(m) !== ip);
@@ -5093,13 +5093,17 @@ function onGroupCallState(v) {
 // Мы позвонили в группу заново (после обрыва связи не знали, что звонок идёт), а в
 // ней уже говорят. Пока к нам никто не подключился, переходим в тот звонок.
 // Два пустых звонка сразу: уступает тот, у кого номер сессии больше.
+// В звонок зовём только тех, кто и правда в этой группе: список в сообщении пишет отправитель.
+function groupCallMembersOf(gid, v) {
+  return Array.isArray(v.members) ? v.members.filter((m) => typeof m === "string" && (isMyAddr(m) || groupHasMember(gid, groupPeerIp(m)))) : [];
+}
 function emptyCallLosesTo(call, v) {
   if (Object.values(gpc).some((x) => x.pc?.remoteDescription) || call.heard?.size) return false;
-  const theirs = Array.isArray(v.members) ? v.members.length : 0;
+  const theirs = groupCallMembersOf(call.id, v).length;
   return theirs >= 2 || String(v.session || "") < String(call.session || "");
 }
 function moveToLiveCall(gid, ip, v) {
-  const live = new Set([ip, ...(Array.isArray(v.members) ? v.members.filter((m) => typeof m === "string").map(groupPeerIp) : [])]);
+  const live = new Set([ip, ...groupCallMembersOf(gid, v).map(groupPeerIp)]);
   // кому наш новый звонок ещё звонит — отбой, они позовутся из идущего звонка
   for (const x of Object.keys(gpc)) {
     if (!live.has(x)) invoke("sig_send", { peerIp: x, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
