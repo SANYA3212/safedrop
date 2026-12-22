@@ -125,6 +125,8 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 pub fn init(app: &AppHandle) {
     let _ = APP.set(app.clone());
     clean_outbox();
+    // скачанный APK нужен только до установки: Android забирает себе копию
+    crate::ghupdate::clear_downloads();
 }
 
 /// Уведомление Android (разрешение спрашивает интерфейс при входе).
@@ -664,6 +666,40 @@ pub async fn m_battery(app: AppHandle, open: bool) -> Result<bool, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// ---------- обновление (AppUpdate.kt) ----------
+
+/// Можно ли SafeDrop ставить обновления; `open` — открыть настройку Android
+/// «Установка неизвестных приложений», если ещё нельзя.
+#[tauri::command]
+pub async fn m_update_ready(app: AppHandle, open: bool) -> Result<bool, String> {
+    tokio::task::spawn_blocking(move || {
+        let n = app.try_state::<Native<tauri::Wry>>().ok_or("нет плагина Android")?;
+        let v = n.0.run_mobile_plugin::<serde_json::Value>("updateReady", serde_json::json!({ "on": open })).map_err(|e| e.to_string())?;
+        Ok(v.get("ready").and_then(|x| x.as_bool()).unwrap_or(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// APK — это SafeDrop версии `version`, новее установленного и подписан тем же
+/// ключом.
+pub async fn update_verify(app: AppHandle, path: &Path, version: &str) -> Result<(), String> {
+    let args = serde_json::json!({ "path": path.to_string_lossy(), "version": version });
+    tokio::task::spawn_blocking(move || run_native(&app, "updateVerify", args)).await.map_err(|e| e.to_string())?
+}
+
+/// Отдать проверенный APK установщику Android. Только файл из папки обновлений;
+/// подпись перед установкой сверяется ещё раз.
+pub async fn update_install(app: AppHandle, path: &str, version: &str) -> Result<(), String> {
+    let p = std::fs::canonicalize(path).map_err(|_| "файл обновления не найден (уже удалён?)".to_string())?;
+    let dir = std::fs::canonicalize(crate::ghupdate::download_dir()).map_err(|e| e.to_string())?;
+    if p.parent() != Some(dir.as_path()) {
+        return Err("файл обновления — не из папки обновлений".into());
+    }
+    let args = serde_json::json!({ "path": p.to_string_lossy(), "version": version });
+    tokio::task::spawn_blocking(move || run_native(&app, "updateInstall", args)).await.map_err(|e| e.to_string())?
 }
 
 /// Окно открыли снова, а SafeDrop всё это время работал в фоне: создать

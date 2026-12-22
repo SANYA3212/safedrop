@@ -72,3 +72,5 @@ custom-protocol = ["tauri/custom-protocol"]
 # папки приложения и «Загрузки» берутся у Android (через JNI)
 jni = "0.21"
 ndk-context = "0.1"
+# корневые сертификаты для GitHub (обновления): хранилище Android из Rust не прочитать
+webpki-roots = "1"

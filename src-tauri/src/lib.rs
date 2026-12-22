@@ -1390,7 +1390,15 @@ fn stage_unsigned_copy(data: &[u8], name: &std::ffi::OsStr) -> Result<std::path:
     Ok(out)
 }
 
+/// Android: подпись APK сверяют AppUpdate.kt и сам Android.
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn apply_update(app: tauri::AppHandle, path: String, version: String) -> Result<(), String> {
+    mobile::update_install(app, &path, &version).await
+}
+
 /// Apply a downloaded update: run the installer exe directly.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 async fn apply_update(state: tauri::State<'_, AppState>, path: String, version: String) -> Result<(), String> {
     if !std::path::Path::new(&path).exists() {
@@ -2091,6 +2099,7 @@ const MENU_PACKAGE: &str = "SafeDrop.ExplorerMenu";
 /// Строка для PowerShell в одинарных кавычках. PowerShell считает одинарной
 /// кавычкой не только `'`, но и типографские ‘ ’ ‚ ‛ — их тоже удваиваем,
 /// иначе имя файла вроде `a’; calc; ’.exe` закрывает строку и выполняется.
+#[cfg(not(target_os = "android"))]
 fn quote_ps(value: &str) -> String {
     let mut s = String::with_capacity(value.len() + 2);
     s.push('\'');
@@ -3379,6 +3388,7 @@ pub fn run() {
             #[cfg(target_os = "android")] mobile::m_replay_call,
             #[cfg(target_os = "android")] mobile::m_keep_alive,
             #[cfg(target_os = "android")] mobile::m_battery,
+            #[cfg(target_os = "android")] mobile::m_update_ready,
         ])
         .build(tauri::generate_context!())
         .expect("error while running SafeDrop")

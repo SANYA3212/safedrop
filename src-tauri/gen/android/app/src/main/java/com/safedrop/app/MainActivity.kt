@@ -6,12 +6,14 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : TauriActivity() {
   private var web: WebView? = null
@@ -55,6 +57,23 @@ class MainActivity : TauriActivity() {
     fun callOver() {
       val a = top?.get() ?: return
       a.runOnUiThread { a.hideOverLock() }
+    }
+
+    /** Просмотр демонстрации на весь экран: без системных панелей, экран не гаснет. */
+    @JavascriptInterface
+    fun viewer(on: Boolean) {
+      val a = top?.get() ?: return
+      a.runOnUiThread {
+        val c = WindowInsetsControllerCompat(a.window, a.window.decorView)
+        if (on) {
+          c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+          c.hide(WindowInsetsCompat.Type.systemBars())
+          a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+          c.show(WindowInsetsCompat.Type.systemBars())
+          a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+      }
     }
 
     /** «Разблокировать»: Android спросит отпечаток / код. */

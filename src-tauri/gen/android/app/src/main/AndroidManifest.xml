@@ -18,6 +18,10 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- кнопка «Работать без ограничений батареи» в настройках -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- обновление SafeDrop из выпусков android-beta (AppUpdate.kt); вторая строка
+         разрешает Android 12+ поставить своё обновление без лишнего вопроса -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- полученные файлы — в «Загрузки/SafeDrop»; на Android 10+ разрешение не нужно -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -68,6 +72,18 @@
           android:name=".CallActionReceiver"
           android:process=":watch"
           android:exported="false" />
+
+        <receiver
+          android:name=".UpdateStatusReceiver"
+          android:exported="false" />
+
+        <receiver
+          android:name=".UpdatedReceiver"
+          android:exported="false">
+          <intent-filter>
+            <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+          </intent-filter>
+        </receiver>
 
         <service
           android:name=".ScreenCaptureService"

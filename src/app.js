@@ -1054,6 +1054,15 @@ export function closeChat() {
 }
 export const mobileApi = {
   closeChat,
+  showSection: (id) => showSettingsSection(id),
+  // обновления: проверить сейчас, поставить найденную версию
+  checkUpdate: () => ghCheck(true),
+  installUpdate: () => ghInstall(),
+  // открыть чат идущего звонка
+  openCallChat: async () => {
+    if (groupCall) await selectGroup(groupCall.id);
+    else if (currentCall) await selectPeer(currentCall);
+  },
   // звонок, который сейчас звонит (ждёт «Принять» / «Отклонить»)
   pendingIp: () => pendingOffer?.ip || "",
   // звонок звонит, набирается или идёт
@@ -2791,6 +2800,7 @@ function setMicState(st) {
   el.className = "mic-state" + (st === "ok" ? " ok" : st === "no" ? " no" : "");
   el.textContent = st === "ok" ? "микрофон OK" : st === "no" ? "заблокирован" : "проверка…";
 }
+const MIC_HELP_ANDROID = `<p>Android не даёт SafeDrop микрофон. Открой настройки телефона → «Приложения» → SafeDrop → «Разрешения» → «Микрофон» и выбери «Разрешить». Если микрофоном занято другое приложение, закрой его.</p>`;
 function micHelpLinux() { return `<ol>
 <li>Проверь, что микрофон не выключен в настройках звука системы (PipeWire / PulseAudio, например pavucontrol).</li>
 ${webkitLinux() ? '<li>Если звуком управляет PipeWire, нужен плагин GStreamer для него (Arch: <code>gst-plugin-pipewire</code>, Ubuntu: <code>gstreamer1.0-pipewire</code>) — см. «Звук» в «Звонки и звук».</li>' : ""}
@@ -2859,6 +2869,7 @@ async function micFailed(e) {
   // WebKit отвечает «Invalid constraint», когда система не отдала ни одного микрофона
   if (name === "NotFoundError" || (name === "OverconstrainedError" && !e?.constraint)) return toast("Микрофон не найден: проверь, что он подключён и включён в настройках звука системы", true);
   if (name !== "NotAllowedError" && name !== "SecurityError") return toast("Микрофон: " + (e?.message || e), true);
+  if (hostOs === "android") return showHelp("Микрофон заблокирован", MIC_HELP_ANDROID);
   if (hostOs !== "windows") return showHelp("Микрофон заблокирован", micHelpLinux());
   showHelp("Микрофон заблокирован", await micBlockedHelp(e), "<svg class='ic' viewBox='0 0 24 24'><path d='M20,11A8,8,0,0,0,5.64,6.64L4,8.29V4H8.29l1.59,1.59A10,10,0,0,1,22,13Z'/><path d='M4,13A8,8,0,0,0,18.36,17.36L20,15.71V20H15.71l-1.59-1.59A10,10,0,0,1,2,11Z'/></svg> Сбросить запрет (перезапуск)", async () => { toast("Перезапускаю для сброса…"); await invoke("fix_mic_blocked").catch((x) => toast("" + x, true)); });
 }
@@ -5882,9 +5893,9 @@ function buildSettingsNav() {
   const sum = $("#sec-appearance > summary");
   sum?.after(back);
 }
-// в полноэкранном режиме открыт ровно один раздел — выбранный слева
+// в полноэкранном режиме (и на телефоне) открыт ровно один раздел — выбранный
 function applySettingsSection() {
-  if (!settingsFull()) return;
+  if (!settingsFull() && !isMobileUi()) return;
   accProgrammatic = true;
   document.querySelectorAll("#settings-acc details.set-sec").forEach((d) => { d.open = d.id === setSection; });
   setTimeout(() => { accProgrammatic = false; }, 0);
@@ -5896,7 +5907,7 @@ function placeSettings() {
 }
 function showSettingsSection(id) {
   setSection = id;
-  if (isMobileUi()) return;
+  if (isMobileUi()) { applySettingsSection(); return; }
   const full = id !== "sec-appearance";
   document.body.classList.toggle("settings-full", full);
   document.body.classList.toggle("settings-side", !full);
@@ -6861,16 +6872,26 @@ function ghShow(ver) {
   if (!b) return;
   b.classList.toggle("hidden", !ghLatest);
   b.title = ghLatest ? `Вышел SafeDrop ${ghLatest} — нажми, чтобы обновиться` : "";
+  window.dispatchEvent(new CustomEvent("sd-update", { detail: ghLatest })); // полоска на телефоне (mobile.js)
 }
+// Android ставит выпуски ветки android-beta (ghupdate.rs). На телефоне — реже
+// ходить в сеть: ответ GitHub годится полчаса, ставить без вопроса — уже при
+// первой новой версии, но только пока SafeDrop свёрнут.
+const GH_PHONE_EVERY = 30 * 60000;
+let ghPhone = null; // {at, r} — последний ответ
 async function ghCheck(manual = false) {
-  if (isDemo || hostOs !== "windows" || ghBusy) return;
+  const phone = hostOs === "android";
+  if (isDemo || (hostOs !== "windows" && !phone) || ghBusy) return;
   if (!manual && settings?.auto_update === false) return;
   const status = $("#upd-gh-status");
   try {
-    const r = await invoke("check_github_update");
+    const cached = phone && !manual && ghPhone && Math.abs(Date.now() - ghPhone.at) < GH_PHONE_EVERY;
+    const r = cached ? ghPhone.r : await invoke("check_github_update");
+    if (phone && !cached) ghPhone = { at: Date.now(), r };
     ghShow(r.available ? r.latest : null);
     if (status) status.textContent = r.available ? `На GitHub есть версия ${r.latest}` : `Последняя версия на GitHub — ${r.latest}, у тебя ${r.current}`;
-    if (r.available && r.behind >= 2 && ghAutoAllowed(r.latest) && !(await ghBusyNow())) await ghDownloadAndApply(r.latest, true);
+    const auto = phone ? document.hidden : r.behind >= 2;
+    if (r.available && auto && ghAutoAllowed(r.latest) && !(await ghBusyNow())) await ghDownloadAndApply(r.latest, true);
   } catch (e) {
     if (status) status.textContent = "Не удалось проверить обновления: " + e;
   }
@@ -6917,15 +6938,21 @@ async function ghInstall() {
   const cur = (await refreshMyVer()) || "";
   const call = typeof inVoice === "function" && inVoice() ? " Звонок прервётся." : "";
   const yes = await askConfirm(`Обновить SafeDrop до ${ver}?`,
-    `Сейчас стоит ${cur}. SafeDrop скачает установщик с GitHub, проверит его подпись, закроется, обновится и запустится снова.${call}`, "Да, обновить");
+    hostOs === "android" ? `Сейчас стоит ${cur}. SafeDrop скачает новую версию с GitHub, проверит подпись и обновится. Android может попросить подтвердить установку.${call}`
+    : `Сейчас стоит ${cur}. SafeDrop скачает установщик с GitHub, проверит его подпись, закроется, обновится и запустится снова.${call}`, "Да, обновить");
   if (yes) await ghDownloadAndApply(ver);
 }
 async function ghDownloadAndApply(ver, auto = false) {
   if (ghBusy) return;
+  if (hostOs === "android" && !(await invoke("m_update_ready", { open: !auto }).catch(() => false))) {
+    if (!auto) toast("Разреши SafeDrop устанавливать приложения, вернись сюда и нажми «Обновить» ещё раз");
+    return;
+  }
+  if (ghBusy) return;
   ghBusy = true;
   const btn = $("#me-update");
   if (btn) btn.disabled = true;
-  toast(`Скачиваю SafeDrop ${ver}…`);
+  if (!auto || hostOs !== "android") toast(`Скачиваю SafeDrop ${ver}…`);
   try {
     if (auto) localStorage.setItem(GH_AUTO_KEY, JSON.stringify({ ver, at: Date.now() }));
     const path = await invoke("download_github_update", { version: ver });

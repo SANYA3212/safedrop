@@ -33,7 +33,7 @@ It's a beta: it works, but expect rough edges. The interface is in English or Ru
 2. You need Android 10 or newer on a 64-bit (ARM64) phone.
 3. Update the server to the one from the same release (`safedrop-server`): copy it over the old one and run `sudo sh install.sh`. The password and the server key are kept. An older server works for chats, but not for one account on several devices or calls to a closed phone.
 
-There is no auto-update on the phone yet: install a new APK over the old one, your chats and settings stay.
+SafeDrop updates itself from version 0.3.53 on: it looks for Android releases on GitHub, checks that the APK is signed with the same key and installs it while the app is in the background. The first time, Android asks you to allow SafeDrop to install apps; some phones ask to confirm every update. You can also update by hand in Settings → Updates. Your chats and settings stay.
 
 ## Signing in
 
@@ -139,7 +139,7 @@ The APK lands in `src-tauri/gen/android/app/build/outputs/apk/`. The Android pro
 2. Нужен Android 10 или новее на 64-битном (ARM64) телефоне.
 3. Обнови сервер на тот, что в том же выпуске (`safedrop-server`): положи его на место старого и выполни `sudo sh install.sh`. Пароль и ключ сервера сохранятся. Со старым сервером чаты работают, но не будет одного аккаунта на нескольких устройствах и звонков на закрытый телефон.
 
-Автообновления на телефоне пока нет: новый APK ставится поверх старого, переписка и настройки остаются.
+С версии 0.3.53 SafeDrop обновляется сам: находит на GitHub выпуски для Android, проверяет, что APK подписан тем же ключом, и ставит его, пока приложение свёрнуто. В первый раз Android попросит разрешить SafeDrop установку приложений, а некоторые телефоны просят подтверждать каждое обновление. Вручную — «Настройки» → «Обновления». Переписка и настройки остаются.
 
 ## Вход
 

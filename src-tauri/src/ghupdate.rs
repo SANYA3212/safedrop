@@ -5,6 +5,12 @@
 //! SafeDrop_<версия>_x64-setup.exe` и ставится, только если встроенная подпись
 //! SafeDrop верна (`updsig`) и версия в подписи совпадает с ожидаемой —
 //! подменённый файл или чужой ключ не пройдут, как и при обновлении по P2P.
+//!
+//! Android обновляется отдельно от Windows: только выпусками ветки `android-beta`
+//! с тегом `v<версия>-android` и файлом `SafeDrop_<версия>_android-arm64.apk`.
+//! `/releases/latest` ведёт на выпуск для Windows, поэтому выпуски Android
+//! ищутся в ленте. Подпись APK сверяется с подписью установленного SafeDrop
+//! (`AppUpdate.kt`), и ещё раз её проверяет сам Android при установке.
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -24,14 +30,23 @@ fn tls() -> Result<Arc<rustls::ClientConfig>, String> {
     if let Some(c) = CFG.get() {
         return Ok(c.clone());
     }
-    // Android: новая версия — новым APK, с GitHub ничего не ставится
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     #[cfg(target_os = "android")]
-    return Err("Обновления с GitHub — только в версии для компьютера".into());
+    {
+        // до хранилища сертификатов Android из Rust не достать без Java-части,
+        // поэтому корневые сертификаты (список Mozilla) — в самой программе
+        let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        let cfg = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| e.to_string())?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        Ok(CFG.get_or_init(|| Arc::new(cfg)).clone())
+    }
     #[cfg(not(target_os = "android"))]
     {
         use rustls_platform_verifier::BuilderVerifierExt;
         // сертификаты сайта проверяет хранилище Windows, как в браузере
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
         let cfg = rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| e.to_string())?
@@ -188,6 +203,62 @@ fn allowed_redirect(u: &tauri::Url) -> bool {
         && u.host_str().is_some_and(|h| h == "github.com" || h.ends_with(".githubusercontent.com"))
 }
 
+/// `…/releases/tag/v0.3.53-android` → `0.3.53`. Выпуски для Windows — не наши.
+#[cfg(any(target_os = "android", test))]
+fn android_version_from_tag_url(location: &str) -> Option<String> {
+    let tag = location.split("/releases/tag/").nth(1)?.split(['?', '#', '/']).next()?;
+    version_from_tag_url(&format!("/releases/tag/{}", tag.strip_suffix("-android")?))
+}
+
+/// Версии выпусков Android из ленты GitHub, без повторов.
+#[cfg(any(target_os = "android", test))]
+fn android_versions(feed: &str) -> std::collections::HashSet<String> {
+    feed.split("href=\"").skip(1).filter_map(|s| android_version_from_tag_url(s.split('"').next()?)).collect()
+}
+
+/// Версия из `tauri.conf.json` ветки.
+#[cfg(any(target_os = "android", test))]
+fn version_from_conf(conf: &str) -> Option<String> {
+    let v = serde_json::from_str::<serde_json::Value>(conf).ok()?.get("version")?.as_str()?.to_string();
+    version_from_tag_url(&format!("/releases/tag/v{v}"))
+}
+
+/// Последний выпуск Android и сколько их вышло после `current`. В ленте только
+/// 10 последних выпусков: если они все для Windows, версию называет ветка
+/// `android-beta`, а выпуск с этой версией должен уже существовать.
+#[cfg(target_os = "android")]
+async fn latest_android(current: &str) -> Result<(String, usize), String> {
+    use std::cmp::Ordering::Greater;
+    let parse = |u: String| tauri::Url::parse(&u).map_err(|e| e.to_string());
+    let r = get(&parse(format!("https://github.com/{REPO}/releases.atom"))?, MAX_FEED, |_, _| {}).await?;
+    if r.status != 200 {
+        return Err(format!("GitHub ответил {}", r.status));
+    }
+    let all = android_versions(&String::from_utf8_lossy(&r.body));
+    if let Some(latest) = all.iter().max_by(|a, b| crate::transfer::cmp_ver(a, b)) {
+        let behind = all.iter().filter(|v| crate::transfer::cmp_ver(v, current) == Greater).count();
+        return Ok((latest.clone(), behind));
+    }
+    let r = get(&parse(format!("https://raw.githubusercontent.com/{REPO}/android-beta/src-tauri/tauri.conf.json"))?, MAX_HEAD, |_, _| {}).await?;
+    if let Some(v) = version_from_conf(&String::from_utf8_lossy(&r.body)).filter(|v| crate::transfer::cmp_ver(v, current) == Greater) {
+        let apk = get(&parse(asset_url(&v))?, MAX_HEAD, |_, _| {}).await?;
+        if (300..400).contains(&apk.status) {
+            return Ok((v, 1));
+        }
+    }
+    Ok((current.to_string(), 0))
+}
+
+/// Имя установщика этой системы в выпуске и постоянная ссылка на него.
+fn asset_name(version: &str) -> String {
+    if cfg!(target_os = "android") { format!("SafeDrop_{version}_android-arm64.apk") } else { format!("SafeDrop_{version}_x64-setup.exe") }
+}
+fn asset_url(version: &str) -> String {
+    let suffix = if cfg!(target_os = "android") { "-android" } else { "" };
+    format!("https://github.com/{REPO}/releases/download/v{version}{suffix}/{}", asset_name(version))
+}
+
+#[cfg(not(target_os = "android"))]
 async fn latest_version() -> Result<String, String> {
     let url = tauri::Url::parse(&format!("https://github.com/{REPO}/releases/latest")).map_err(|e| e.to_string())?;
     let r = get(&url, MAX_HEAD, |_, _| {}).await?;
@@ -200,6 +271,11 @@ async fn latest_version() -> Result<String, String> {
         .ok_or_else(|| "на GitHub нет выпусков SafeDrop".to_string())
 }
 
+#[cfg(target_os = "android")]
+pub fn download_dir() -> PathBuf {
+    crate::mobile::data_dir().join("updates")
+}
+#[cfg(not(target_os = "android"))]
 fn download_dir() -> PathBuf {
     std::env::temp_dir().join("safedrop-updates").join("github")
 }
@@ -212,6 +288,7 @@ pub fn clear_downloads() {
 /// Сколько выпусков вышло после `current`, не считая тех, что новее `latest`.
 /// `feed` — лента выпусков GitHub (последние 10). Выпуски Android
 /// (`v0.3.48-android`) — не наши: `version_from_tag_url` их не признаёт.
+#[cfg(not(target_os = "android"))]
 fn releases_behind(feed: &str, current: &str, latest: &str) -> usize {
     use std::cmp::Ordering::Greater;
     let newer: std::collections::HashSet<String> = feed
@@ -224,6 +301,7 @@ fn releases_behind(feed: &str, current: &str, latest: &str) -> usize {
 }
 
 /// На сколько выпусков отстаём. Лента не открылась — 1: просто покажем кнопку.
+#[cfg(not(target_os = "android"))]
 async fn behind(current: &str, latest: &str) -> usize {
     let Ok(url) = tauri::Url::parse(&format!("https://github.com/{REPO}/releases.atom")) else { return 1 };
     match get(&url, MAX_FEED, |_, _| {}).await {
@@ -261,8 +339,12 @@ pub async fn update_busy(state: tauri::State<'_, crate::state::AppState>) -> Res
 #[tauri::command]
 pub async fn check_github_update() -> Result<serde_json::Value, String> {
     let current = crate::app_version();
+    #[cfg(target_os = "android")]
+    let (latest, behind) = latest_android(&current).await?;
+    #[cfg(not(target_os = "android"))]
     let latest = latest_version().await?;
     let available = crate::transfer::cmp_ver(&latest, &current) == std::cmp::Ordering::Greater;
+    #[cfg(not(target_os = "android"))]
     let behind = if available { behind(&current, &latest).await } else { 0 };
     Ok(serde_json::json!({ "current": current, "latest": latest, "available": available, "behind": behind }))
 }
@@ -271,8 +353,8 @@ pub async fn check_github_update() -> Result<serde_json::Value, String> {
 /// к файлу для `apply_update`. Ход загрузки — событие `safedrop-gh-update-progress`.
 #[tauri::command]
 pub async fn download_github_update(app: tauri::AppHandle, version: String) -> Result<String, String> {
-    if cfg!(not(windows)) {
-        return Err("Обновление с GitHub работает только в Windows".into());
+    if cfg!(not(any(windows, target_os = "android"))) {
+        return Err("Обновление с GitHub работает только в Windows и Android".into());
     }
     let version = version.trim().to_string();
     if version_from_tag_url(&format!("/releases/tag/v{version}")).as_deref() != Some(version.as_str()) {
@@ -290,13 +372,23 @@ pub async fn download_github_update(app: tauri::AppHandle, version: String) -> R
         }
     };
     let body = fetch_installer(&version, emit).await?;
+    #[cfg(target_os = "android")]
+    {
+        let path = save_asset(&download_dir(), &version, &body)?;
+        if let Err(e) = crate::mobile::update_verify(app.clone(), &path, &version).await {
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
+        }
+        Ok(path.to_string_lossy().to_string())
+    }
+    #[cfg(not(target_os = "android"))]
     save_verified(&download_dir(), &version, &body).map(|p| p.to_string_lossy().to_string())
 }
 
 /// Установщик версии `version` с GitHub (с переадресациями только на GitHub).
 async fn fetch_installer(version: &str, mut progress: impl FnMut(usize, Option<usize>)) -> Result<Vec<u8>, String> {
-    let file = format!("SafeDrop_{version}_x64-setup.exe");
-    let mut url = tauri::Url::parse(&format!("https://github.com/{REPO}/releases/download/v{version}/{file}")).map_err(|e| e.to_string())?;
+    let file = asset_name(version);
+    let mut url = tauri::Url::parse(&asset_url(version)).map_err(|e| e.to_string())?;
     for _ in 0..6 {
         let r = tokio::time::timeout(Duration::from_secs(600), get(&url, MAX_DOWNLOAD, &mut progress))
             .await
@@ -318,10 +410,9 @@ async fn fetch_installer(version: &str, mut progress: impl FnMut(usize, Option<u
     Err("слишком много переадресаций".into())
 }
 
-/// Сохранить установщик в `dir` и проверить подпись той же функцией, что и
-/// установщик, присланный по P2P. Версия в подписи должна быть `version`.
-fn save_verified(dir: &std::path::Path, version: &str, body: &[u8]) -> Result<PathBuf, String> {
-    let file = format!("SafeDrop_{version}_x64-setup.exe");
+/// Сохранить скачанное в `dir` под именем из выпуска; прежние файлы убрать.
+fn save_asset(dir: &std::path::Path, version: &str, body: &[u8]) -> Result<PathBuf, String> {
+    let file = asset_name(version);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // прежние скачанные версии больше не нужны
     if let Ok(rd) = std::fs::read_dir(dir) {
@@ -333,6 +424,14 @@ fn save_verified(dir: &std::path::Path, version: &str, body: &[u8]) -> Result<Pa
     let part = dir.join(format!("{file}.part"));
     std::fs::write(&part, body).map_err(|e| e.to_string())?;
     std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Сохранить установщик в `dir` и проверить подпись той же функцией, что и
+/// установщик, присланный по P2P. Версия в подписи должна быть `version`.
+#[cfg(not(target_os = "android"))]
+fn save_verified(dir: &std::path::Path, version: &str, body: &[u8]) -> Result<PathBuf, String> {
+    let path = save_asset(dir, version, body)?;
     match crate::updsig::verify_file(&path) {
         Ok(v) if v == version => Ok(path),
         Ok(v) => {
@@ -373,6 +472,22 @@ mod tests {
         assert_eq!(releases_behind(&feed, "0.3.47", "0.3.51"), 3);
         assert_eq!(releases_behind(&feed, "0.3.51", "0.4.0"), 1);
         assert_eq!(releases_behind("не лента", "0.3.1", "0.3.51"), 0);
+    }
+
+    #[test]
+    fn android_releases_apart_from_windows() {
+        let feed: String = ["0.3.54", "0.3.53-android", "0.3.53", "0.3.48-android", "0.3.48-android", "0.3.30-linux", "9.9.9-android-x"]
+            .iter()
+            .map(|v| format!("<link rel=\"alternate\" href=\"https://github.com/SANYA3212/safedrop/releases/tag/v{v}\"/>"))
+            .collect();
+        let mut v: Vec<_> = android_versions(&feed).into_iter().collect();
+        v.sort();
+        assert_eq!(v, ["0.3.48", "0.3.53"]);
+        assert!(android_versions("не лента").is_empty());
+        assert_eq!(version_from_conf(r#"{"version":"0.3.53"}"#).as_deref(), Some("0.3.53"));
+        assert_eq!(version_from_conf(r#"{"version":"../x"}"#), None);
+        // версия в репозитории читается той же функцией
+        assert!(version_from_conf(include_str!("../tauri.conf.json")).is_some());
     }
 
     #[test]

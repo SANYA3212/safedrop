@@ -44,7 +44,7 @@ html.mobile .m-icon-btn {
   background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer;
 }
 html.mobile .m-icon-btn:active, html.mobile .contact:active, html.mobile .m-sheet button:active { background: var(--hover); }
-html.mobile button, html.mobile input, html.mobile select { font-size: 15px; }
+html.mobile button, html.mobile input, html.mobile select { font-size: 15px; font-family: inherit; }
 html.mobile .card button, html.mobile .modal button { min-height: 40px; }
 
 /* ---------- верхние панели ---------- */
@@ -117,7 +117,7 @@ html.mobile .conv-actions { gap: 0; align-items: center; }
 html.mobile .conv-actions > .pill-btn:not(#btn-call) { display: none; }
 html.mobile #btn-call {
   font-size: 0; width: 44px; height: 44px; padding: 0; border-radius: 50%;
-  background: transparent; color: var(--text); display: grid; place-items: center;
+  background: transparent; color: var(--text); display: grid; place-items: center; place-content: center; gap: 0; line-height: 0;
 }
 html.mobile #btn-call .ic { width: 23px; height: 23px; margin: 0 !important; vertical-align: 0 !important; }
 html.mobile #seg { display: none; }
@@ -153,20 +153,138 @@ html.mobile #dropzone > span, html.mobile #btn-move-loaddrop, html.mobile #btn-o
 html.mobile .tcard.m-openable { cursor: pointer; }
 html.mobile #transfer-strip { margin: 6px 10px 0; }
 
-/* ---------- голосовой звонок: полоска над экранами ---------- */
-html.mobile #voice-bar { margin: 0; border-radius: 0; border-width: 0 0 1px; padding: 6px 8px 6px 14px; gap: 6px; }
-html.mobile #voice-bar .vb-btns { gap: 2px; }
-html.mobile #call-stage { margin: 6px 10px 0; max-height: 34vh; }
 
 /* ---------- настройки и профиль ---------- */
 html.mobile #details > :not(.m-bar) { margin: 8px 12px 0; }
 html.mobile body.m-settings :is(#peer-card, #rc-key) { display: none; }
-html.mobile body.m-profile :is(.settings-search, #settings-acc, #m-account, #m-qr-card, #m-bg-card) { display: none; }
+html.mobile body.m-profile :is(.settings-search, #settings-acc, #m-me, #m-set-nav) { display: none; }
+/* на телефоне настройки, как и на весь экран на ПК, всегда тёмные: всё читается
+   при любой теме. «Внешний вид» — на фоне темы: сразу видно, что меняется */
+html.mobile body.m-settings:not(:has(#sec-appearance.m-cur)) #details,
+html.mobile body.m-settings:not(.m-section) #details {
+  --m-bg: #0e1015; --card: #191c24; --line: rgba(255, 255, 255, .07); --text: #eef0f5; --muted: #8d95a7;
+  --input: #252a35; --btn: #252a35; --btn-text: #eef0f5; --hover: rgba(255, 255, 255, .06);
+  background: #0e1015; color: #eef0f5;
+}
+/* список разделов ↔ страница раздела ↔ поиск */
+html.mobile body.m-section :is(#m-me, #m-set-nav, .settings-search) { display: none; }
+html.mobile body.m-set-search:not(.m-section) :is(#m-me, #m-set-nav) { display: none; }
+html.mobile body.m-settings:not(.m-section):not(.m-set-search) #settings-acc { display: none; }
+html.mobile body.m-section .set-sec:not(.m-cur) { display: none; }
+html.mobile body.m-section .set-sec > summary { display: none; }
+html.mobile body.m-settings #m-bar-set { border-bottom-color: transparent; }
+html.mobile body.m-settings #details { color-scheme: dark; accent-color: var(--accent); }
+html.mobile #set-search {
+  min-height: 46px; border: 0; border-radius: 14px; padding: 10px 16px 10px 46px; font-size: 16px;
+  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d95a7' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.500'/%3E%3Cpath d='m16 16 4 4'/%3E%3C/svg%3E") 15px center / 21px no-repeat;
+}
+html.mobile #m-set-nav { display: flex; flex-direction: column; }
+html.mobile #m-set-nav h4 { margin: 22px 16px 8px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+html.mobile .m-nav-group { background: var(--card); border-radius: 18px; overflow: hidden; }
+html.mobile #m-me + .m-nav-group { margin-top: 0; }
+html.mobile .m-nav-group + .m-nav-group, html.mobile .m-warn + .m-nav-group { margin-top: 22px; }
+html.mobile .m-nav-row {
+  display: flex; align-items: center; gap: 15px; width: 100%; min-height: 64px; padding: 10px 14px 10px 16px; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; position: relative;
+}
+html.mobile .m-nav-row.hidden { display: none; }
+html.mobile .m-nav-row:active { background: var(--hover); }
+html.mobile .m-nav-row + .m-nav-row::before { content: ""; position: absolute; left: 69px; right: 0; top: 0; border-top: 1px solid var(--line); }
+html.mobile .m-nav-ic { width: 38px; height: 38px; flex: 0 0 38px; border-radius: 12px; display: grid; place-items: center; color: #fff; }
+html.mobile .m-nav-ic .m-ic { width: 21px; height: 21px; }
+html.mobile .m-nav-go { width: 18px; height: 18px; opacity: .35; }
+html.mobile .m-nav-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+html.mobile .m-nav-text b { font-size: 16px; font-weight: 500; }
+html.mobile .m-nav-text small { font-size: 13px; line-height: 1.35; color: var(--muted); }
+/* кто ты: большая аватарка, ник, связь */
+html.mobile #m-me { flex: 0 0 auto; flex-direction: column; gap: 10px; padding: 14px 16px 22px; text-align: center; }
+html.mobile #m-me:active { background: transparent; opacity: .8; }
+html.mobile #m-me .ava { width: 92px; height: 92px; flex: 0 0 92px; }
+html.mobile #m-me .ava > * { font-size: 36px; }
+html.mobile #m-me b { font-size: 22px; font-weight: 700; }
+html.mobile #m-me small { font-size: 14px; }
+html.mobile #m-me small.on { color: #3ddc84; }
+html.mobile .m-nav-row.m-warn { margin-top: 14px; border-radius: 18px; background: #2e2614; }
+html.mobile .m-nav-row.m-exit { justify-content: center; min-height: 54px; font-size: 16px; font-weight: 500; color: #ff7b80; }
+/* раздел: карточки одна под другой, заголовок карточки — цветом акцента */
+html.mobile #settings-acc .set-sec { border: 0; background: transparent; overflow: visible; }
+html.mobile #settings-acc .set-sec.m-none { display: none; }
+html.mobile #settings-acc .set-sec > summary { padding: 14px 10px 8px; font-size: 16px; }
+html.mobile #settings-acc .set-sec > .card { background: var(--card); border: 0; border-radius: 18px; padding: 16px; margin: 0 0 14px; }
+html.mobile #settings-acc .card h3 { margin: 0 0 10px; font-size: 14.5px; font-weight: 600; color: var(--accent); }
+html.mobile #settings-acc .muted { font-size: 13.5px; line-height: 1.45; }
+html.mobile #settings-acc .muted.wrap { word-break: normal; overflow-wrap: anywhere; }
+/* галочки — переключателями справа */
+html.mobile #settings-acc label.check { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 14px; min-height: 48px; margin: 0; padding: 6px 0; font-size: 16px; line-height: 1.35; text-align: left; }
+html.mobile #settings-acc label.check { justify-content: space-between; }
+html.mobile #settings-acc label.check input {
+  appearance: none; -webkit-appearance: none; position: relative; width: 48px; height: 28px; flex: 0 0 48px; margin: 0;
+  border: 0; border-radius: 14px; background: #3b4150; transition: background .18s;
+}
+html.mobile #settings-acc label.check input::after {
+  content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); transition: transform .18s;
+}
+html.mobile #settings-acc label.check input:checked { background: var(--accent); }
+html.mobile #settings-acc label.check input:checked::after { transform: translateX(20px); }
+html.mobile #settings-acc label.check input:disabled { opacity: .45; }
+/* кнопки и поля: залитые, без рамок */
+html.mobile #settings-acc .row { flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+html.mobile #settings-acc .row button { flex: 1 1 auto; }
+html.mobile #settings-acc .set-sec > .card button:not(.seg-btn) { min-height: 46px; border: 0; border-radius: 13px; font-weight: 500; }
+html.mobile #settings-acc .set-sec > .card button:not(.primary):not(.danger):not(.active):not(.seg-btn) { background: var(--btn); color: var(--btn-text); }
+html.mobile #settings-acc .set-sec > .card button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+html.mobile #settings-acc .set-sec > .card button.danger { background: rgba(229, 72, 77, .16); color: #ff7b80; }
+html.mobile #settings-acc .set-sec > .card button:active { opacity: .7; }
+html.mobile #settings-acc :is(select, input[type="text"], input[type="password"], input[type="number"], input:not([type])) {
+  width: 100%; min-height: 48px; border: 0; border-radius: 13px; padding: 10px 14px; font-size: 16px; background-color: var(--input); color: var(--text);
+}
+html.mobile #settings-acc select {
+  appearance: none; -webkit-appearance: none; padding-right: 42px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d95a7' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.500 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 13px center; background-size: 20px; background-repeat: no-repeat;
+}
+html.mobile #settings-acc input[type="range"] { min-height: 34px; }
+/* подпись — над полем и ползунком, а не сбоку: длинные слова не ломаются */
+html.mobile #settings-acc .set-sec:not(#sec-appearance) label:has(> :is(select, input:not([type="checkbox"]):not([type="range"]))) {
+  display: flex; flex-direction: column; align-items: stretch; gap: 7px; margin-top: 10px; font-size: 14px; color: var(--muted);
+}
+html.mobile #settings-acc .set-sec:not(#sec-appearance) label:has(> input[type="range"]) {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin-top: 12px; font-size: 15px;
+}
+html.mobile #settings-acc .set-sec:not(#sec-appearance) label > input[type="range"] { grid-column: 1 / 3; grid-row: 2; width: 100%; margin: 0; }
+html.mobile #settings-acc .set-sec:not(#sec-appearance) label > .val { grid-column: 2; grid-row: 1; }
+/* поиск: карточки без совпадений не показывать */
+html.mobile body.m-set-search #settings-acc .set-sec > .card:not(:has(.set-hit, mark)) { display: none; }
+html.mobile #settings-acc .mic-meter { margin: 10px 0 4px; }
+html.mobile #set-search:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+/* «Внешний вид»: группы — строками со стрелкой, цвета — кружками без рамок */
+html.mobile #settings-acc .theme-settings { padding: 4px 16px; }
+html.mobile #settings-acc .theme-group { border-top: 1px solid var(--line); }
+html.mobile #settings-acc .theme-group:first-of-type { border-top: 0; }
+html.mobile #settings-acc .theme-group > summary { display: flex; align-items: center; min-height: 54px; padding: 0; font-size: 16px; font-weight: 500; list-style: none; }
+html.mobile #settings-acc .theme-group > summary::-webkit-details-marker { display: none; }
+html.mobile #settings-acc .theme-group > summary::after {
+  content: ""; width: 18px; height: 18px; margin-left: auto; opacity: .45; background: currentColor; transition: transform .16s;
+  -webkit-mask: url(icons/m/chevron.svg) center / contain no-repeat; mask: url(icons/m/chevron.svg) center / contain no-repeat;
+}
+html.mobile #settings-acc .theme-group[open] > summary::after { transform: rotate(90deg); }
+html.mobile #settings-acc .theme-group .theme-fields { padding-bottom: 14px; }
+html.mobile #settings-acc input[type="color"] { appearance: none; -webkit-appearance: none; height: 40px; min-width: 60px; padding: 0; border: 1px solid rgba(255, 255, 255, .18); border-radius: 12px; overflow: hidden; background: none; }
+html.mobile #settings-acc input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+html.mobile #settings-acc input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 0; }
+html.mobile #settings-acc .seg-theme .seg-btn { min-height: 42px; font-size: 14px; }
+html.mobile #m-account code { font-size: 13px; line-height: 1.5; word-break: break-all; color: var(--muted); }
 html.mobile #m-bg-card { display: flex; flex-direction: column; gap: 8px; }
-/* сканер QR-кода с компьютера — первым в настройках */
-html.mobile #m-qr-card { display: flex; flex-direction: column; gap: 8px; }
+/* полоска «вышла новая версия» над списком чатов */
+html.mobile #m-update {
+  display: flex; align-items: center; gap: 14px; flex: 0 0 auto; padding: 10px 16px; border: 0; border-radius: 0;
+  background: linear-gradient(90deg, #1f8f55, #23a559); color: #fff; text-align: left;
+}
+html.mobile #m-update.hidden { display: none; }
+html.mobile #m-update b, html.mobile #m-update small { display: block; }
+html.mobile #m-update small { font-size: 13px; opacity: .9; }
 html.mobile .m-qr-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; font-size: 17px; font-weight: 600; }
-html.mobile .m-qr-btn .m-ic { width: 24px; height: 24px; }
 html.mobile #m-scan { position: fixed; inset: 0; z-index: 9999; background: #000; display: flex; align-items: center; justify-content: center; }
 html.mobile #m-scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 html.mobile #m-scan .m-scan-frame { position: relative; width: min(70vw, 70vh); aspect-ratio: 1; border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); border: 3px solid rgba(255,255,255,.9); }
@@ -174,12 +292,6 @@ html.mobile #m-scan .m-scan-hint { position: absolute; left: 16px; right: 16px; 
 html.mobile #m-scan .m-scan-close { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 14px; width: 44px; height: 44px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; display: flex; align-items: center; justify-content: center; border: 0; }
 html.mobile #m-scan .m-scan-close .m-ic { background: #fff; }
 html.mobile body.m-profile #rc-key { display: block; }
-html.mobile #m-account { display: flex; gap: 14px; align-items: center; }
-html.mobile #m-account .grow { flex: 1; min-width: 0; }
-html.mobile #m-account b { display: block; font-size: 18px; }
-html.mobile #m-account code { font-size: 12.5px; word-break: break-all; }
-html.mobile #m-account .row { margin-top: 6px; }
-html.mobile .set-sec > summary { padding: 14px 10px; font-size: 16px; }
 html.mobile .card { padding: 14px 12px; }
 html.mobile input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), html.mobile select { min-height: 42px; }
 
@@ -209,24 +321,68 @@ html.mobile #m-note.hidden { display: none; }
 
 /* ---------- экран звонка ---------- */
 html.mobile #call-screen .cs-search { display: none; }
-html.mobile #call-screen .cs-controls { bottom: 22px; flex-wrap: wrap; justify-content: center; width: calc(100% - 24px); gap: 10px; }
-html.mobile #call-screen .cs-btn { height: 54px; min-width: 54px; border-radius: 50%; }
-html.mobile #call-screen .cs-btn.hang { min-width: 64px; border-radius: 32px; }
+/* кнопки — не поверх людей, а под ними: ряд занимает своё место, сцена — остальное */
+html.mobile #call-screen .cs-stage { padding: 14px 12px 10px; }
+html.mobile #call-screen .cs-people { min-height: 0; overflow-y: auto; padding: 6px 4px; gap: 18px; justify-content: safe center; }
+html.mobile #call-screen .cs-stage:not(.has-shares) .cs-shares:empty { display: none; }
+html.mobile #call-screen .cs-stage:not(.has-shares) .cs-people { flex: 1; align-content: safe center; }
+html.mobile #call-screen .cs-shares { flex-direction: column; flex-wrap: nowrap; justify-content: safe center; }
+html.mobile #call-screen .cs-share { width: 100%; flex: 0 0 auto; }
+html.mobile #call-screen .cs-share .watch-btn { min-height: 40px; padding: 0 16px; }
+html.mobile #call-screen .cs-controls {
+  position: relative; left: auto; bottom: auto; transform: none; flex: 0 0 auto; flex-wrap: wrap; justify-content: center;
+  align-self: center; width: 100%; max-width: 312px; gap: 12px 16px; padding: 8px 12px calc(18px + var(--m-bot));
+}
+html.mobile #call-screen .cs-btn { height: 56px; width: 56px; min-width: 56px; padding: 0; border-radius: 50%; }
+html.mobile #call-screen .cs-btn svg { width: 24px; height: 24px; }
+html.mobile #call-screen .cs-btn .chev { display: none; }
+html.mobile #call-screen .cs-btn.hang { width: 56px; min-width: 56px; }
 html.mobile #call-screen .cs-sep { display: none; }
+html.mobile #call-screen .cs-icon-btn { margin-left: auto; min-width: 44px; min-height: 44px; }
+@media (orientation: landscape) {
+  html.mobile #call-screen .cs-controls { max-width: none; flex-wrap: nowrap; gap: 12px; padding-top: 4px; padding-bottom: calc(10px + var(--m-bot)); }
+  html.mobile #call-screen .cs-btn, html.mobile #call-screen .cs-btn.hang { width: 48px; min-width: 48px; height: 48px; }
+  html.mobile #call-screen .cs-stage { padding-top: 6px; }
+  html.mobile #call-screen .cs-stage.has-shares { flex-direction: row; }
+  html.mobile #call-screen .cs-stage.has-shares .cs-people { flex: 0 0 auto; max-width: 30%; }
+  html.mobile #call-screen .cs-shares { flex-direction: row; justify-content: safe center; }
+  html.mobile #call-screen .cs-share { width: auto; height: 100%; max-width: 100%; }
+}
+
+/* ---------- просмотр демонстрации: на весь экран ---------- */
+html.mobile #watch-modal { padding: 0; background: #000; backdrop-filter: none; overflow: hidden; }
+html.mobile #watch-modal .stage-full {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 100vw; height: 100vh; min-width: 0; max-width: none;
+  padding: 0; margin: 0; border: 0; border-radius: 0; background: #000; display: block;
+}
+html.mobile #watch-modal.m-rot .stage-full { width: 100vh; height: 100vw; transform: translate(-50%, -50%) rotate(90deg); }
+html.mobile #watch-modal #watch-video { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; aspect-ratio: auto; border-radius: 0; object-fit: contain; }
+html.mobile #watch-modal :is(.sfull-head, .sfull-bar) { position: absolute; left: 0; right: 0; z-index: 2; transition: opacity .18s; color: #fff; }
+html.mobile #watch-modal .sfull-head { top: 0; padding: calc(12px + var(--m-top)) 18px 24px; background: linear-gradient(rgba(0, 0, 0, .7), transparent); }
+html.mobile #watch-modal .sfull-bar { bottom: 0; gap: 10px; padding: 24px 16px calc(14px + var(--m-bot)); background: linear-gradient(transparent, rgba(0, 0, 0, .8)); }
+html.mobile #watch-modal.m-bare :is(.sfull-head, .sfull-bar) { opacity: 0; pointer-events: none; }
+html.mobile #watch-modal .sfull-bar button { min-width: 46px; height: 46px; padding: 0 12px; border-radius: 23px; border: 0; background: rgba(255, 255, 255, .18); color: #fff; display: grid; place-items: center; }
+html.mobile #watch-modal .sfull-bar button.danger { background: #da373c; }
+html.mobile #watch-modal .sfull-bar input[type="range"] { flex: 1; min-width: 40px; width: auto; }
+/* свёрнутый просмотр: окошко над полем ввода; на экране звонка есть плитка */
+html.mobile #mini-watch { width: 52vw; max-width: 240px; right: 10px; bottom: calc(76px + var(--m-bot)); }
+html.mobile #mini-watch .mw-btns button { min-width: 36px; min-height: 36px; }
+html.mobile .mw-resize { display: none; }
+html.mobile body.call-screen #mini-watch { display: none; }
 
 /* ---------- чего на телефоне нет: P2P, Windows, совместный просмотр и браузер ---------- */
-html.mobile :is(#btn-add, #btn-scan, #btn-details, #me-update, #sec-net, #srv-disconnect, #btn-notif-win,
-  #btn-open-loaddrop2, #btn-move-loaddrop2, #win11-menu-row, #btn-ctx-refresh, #upd-gh-status, #updates-pane,
-  #linux-update-info, #update-modal, #watch-modal, #vb-watch, #vb-wt-play, #vb-browser, #vb-web,
+html.mobile :is(#btn-add, #btn-scan, #btn-details, #me-update, #watch-detach, #watch-app-min, #sec-net, #srv-disconnect, #btn-notif-win,
+  #btn-open-loaddrop2, #btn-move-loaddrop2, #win11-menu-row, #btn-ctx-refresh, #updates-pane,
+  #linux-update-info, #update-modal, #cam-preview, #vb-watch, #vb-wt-play, #vb-browser, #vb-web,
   #cs-browser, #cs-web, #cs-yt, #cs-wt-play) { display: none !important; }
 html.mobile #srv-how-card,
 html.mobile #sec-call .card:has(#set-ptt),
 html.mobile label:has(> #set-autostart),
 html.mobile label:has(> #set-tray),
 html.mobile label:has(> #set-ctxmenu),
-html.mobile label:has(> #set-auto-update),
-html.mobile label:has(> #set-auto-install),
-html.mobile label:has(> #set-auto-install) + .muted,
+html.mobile #sec-profile .card:has(#set-share-game),
+html.mobile label:has(> :is(#bg-video-height, #bg-video-fps)),
+html.mobile #bg-video-note,
 html.mobile #sec-system #win11-menu-row + .muted { display: none !important; }
 
 /* ---------- вход ---------- */
@@ -307,17 +463,21 @@ html.mobile #m-cs-flip .m-ic { width: 22px; height: 22px; }
 /* плитки звонка — на экране звонка, в чате они только занимали место */
 html.mobile #call-stage { display: none !important; }
 html.mobile #voice-bar {
-  display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 4px 6px 4px 14px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 0 0 auto; margin: 0; border-radius: 0;
+  /* полоска теперь самая верхняя: отступ от часов и заряда — у неё, а не у шапки под ней */
+  min-height: calc(64px + var(--m-top)); padding: calc(6px + var(--m-top)) 12px 6px 18px;
   background: linear-gradient(90deg, #1f8f55, #23a559); border: 0; color: #fff;
 }
 html.mobile #voice-bar.hidden { display: none; }
+html.mobile #app:has(> #voice-bar:not(.hidden)) > #layout { --m-top: 0px; }
 html.mobile #voice-bar .vdot { flex: 0 0 8px; background: #fff; }
-html.mobile #vb-text { flex: 1; min-width: 0; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html.mobile #vb-text::after { content: " · нажми, чтобы вернуться"; font-weight: 400; opacity: .8; }
-html.mobile #vb-time { font-variant-numeric: tabular-nums; font-size: 13px; opacity: .9; }
-html.mobile #voice-bar .vb-btns { flex: 0 0 auto; gap: 6px; }
+html.mobile #vb-text { flex: 1; min-width: 0; font-size: 16.5px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.mobile #vb-text::after { content: "Вернуться в звонок"; display: block; font-size: 13px; font-weight: 400; opacity: .9; overflow: hidden; text-overflow: ellipsis; }
+html.mobile[lang="en"] #vb-text::after { content: "Return to the call"; }
+html.mobile #vb-time { font-variant-numeric: tabular-nums; font-size: 14.5px; color: #fff; }
+html.mobile #voice-bar .vb-btns { flex: 0 0 auto; gap: 10px; }
 html.mobile :is(#vb-open, #vb-cam, #m-vb-flip, #vb-deaf, #vb-panel, #vb-screen) { display: none !important; }
-html.mobile #voice-bar .vb-btns button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .22); color: #fff; display: grid; place-items: center; padding: 0; }
+html.mobile #voice-bar .vb-btns button { width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .22); color: #fff; display: grid; place-items: center; padding: 0; }
 html.mobile #voice-bar .vb-btns button.danger, html.mobile #vb-hang { background: #e5484d; }
 
 /* ---------- окно на весь экран: строка состояния и кнопки навигации ----------
@@ -339,7 +499,6 @@ html.mobile #call-panel { bottom: calc(8px + var(--m-bot)); }
 html.mobile .modal { max-height: calc(100% - 24px - var(--m-top) - var(--m-bot)); }
 html.mobile #m-login { padding-top: calc(28px + var(--m-top)); padding-bottom: calc(32px + var(--m-bot)); }
 html.mobile #call-screen .cs-top { padding-top: var(--m-top); height: calc(44px + var(--m-top)); flex-basis: calc(44px + var(--m-top)); }
-html.mobile #call-screen .cs-controls { bottom: calc(22px + var(--m-bot)); }
 html.mobile #m-scan .m-scan-hint { bottom: calc(40px + var(--m-bot)); }
 html.mobile #m-scan .m-scan-close { top: calc(14px + var(--m-top)); }
 
@@ -351,7 +510,7 @@ html.mobile.m-locked #m-lockbar {
   align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 14px;
   background: rgba(20, 24, 40, .92); border: 1px solid var(--line); color: var(--text); font-size: 14px;
 }
-html.mobile.m-locked #call-screen .cs-controls { bottom: calc(86px + var(--m-bot)); }
+html.mobile.m-locked #call-screen .cs-controls { padding-bottom: calc(86px + var(--m-bot)); }
 
 /* обучение — для окна ПК (подсказки указывают на его кнопки): на телефоне его нет */
 html.mobile .card:has(> #btn-tour) { display: none; }

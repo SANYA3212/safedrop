@@ -1,6 +1,32 @@
 // Английский перевод интерфейса SafeDrop: русская фраза -> английская.
 // Собирается из списка русских строк интерфейса; шаблоны с {0}… — подстановки.
 export const EN = {
+"Обновления": "Updates",
+"Файлы": "Files",
+"Адрес, пароль, мой код, мои устройства": "Address, password, my code, my devices",
+"Звонки при закрытом приложении, камера": "Calls when the app is closed, camera",
+"Микрофон, громкость, шумоподавление": "Microphone, volume, noise suppression",
+"Мелодии звонка, сообщений и файлов": "Sounds for calls, messages and files",
+"«Печатает…», прочтение, аудиоплеер": "Typing, read receipts, audio player",
+"Куда сохранять, автоприём": "Where files go, auto-accept",
+"Фон, цвета, текст, экран звонка": "Background, colors, text, call screen",
+"Русский или English": "English or Russian",
+"Версия и автоматическое обновление": "Version and automatic updates",
+"Очистка и полный сброс": "Cleanup and full reset",
+"Звонки могут не приходить": "Calls may not come through",
+"Android выключает SafeDrop в фоне. Нажми, чтобы исправить": "Android stops SafeDrop in the background. Tap to fix it",
+"Войти в аккаунт компьютера: на ПК — Настройки → Сервер → «Подключить телефон»": "Sign in to the computer's account: on the PC, Settings → Server → «Connect a phone»",
+"Мой код": "My code",
+"Уведомления": "Notifications",
+"SafeDrop сам находит новые версии для Android на GitHub. Когда выйдет новая, над списком чатов появится зелёная полоска.": "SafeDrop finds new Android versions on GitHub by itself. When one comes out, a green bar appears above the chat list.",
+"SafeDrop скачает и поставит новую версию, пока он свёрнут и нет звонка. Android иногда просит подтвердить установку — тогда придёт уведомление.": "SafeDrop downloads and installs a new version while it is in the background and there is no call. Android sometimes asks you to confirm the installation, then you get a notification.",
+"Проверить обновления": "Check for updates",
+"Нажми, чтобы обновить": "Tap to update",
+"Проверяю подпись и ставлю…": "Checking the signature and installing…",
+"Разреши SafeDrop устанавливать приложения, вернись сюда и нажми «Обновить» ещё раз": "Allow SafeDrop to install apps, come back here and tap Update again",
+"скачанный файл повреждён": "the downloaded file is damaged",
+"Обновление с GitHub работает только в Windows и Android": "Updates from GitHub work only on Windows and Android",
+"Android не даёт SafeDrop микрофон. Открой настройки телефона → «Приложения» → SafeDrop → «Разрешения» → «Микрофон» и выбери «Разрешить». Если микрофоном занято другое приложение, закрой его.": "Android does not give SafeDrop the microphone. Open the phone's Settings → Apps → SafeDrop → Permissions → Microphone and choose Allow. If another app is using the microphone, close it.",
 "Телефон заблокирован": "Phone is locked",
 "Разблокировать": "Unlock",
 "Сервер:": "Server:",
@@ -1950,5 +1976,25 @@ export const EN_PATTERNS = [
 "^«([\\s\\S]*?)» готов к отправке$",
 "«{0}» is ready to send",
 [0]
+],
+[
+"^Вышел SafeDrop ([\\d.]+)$",
+"SafeDrop {0} is out",
+[0]
+],
+[
+"^Обновить до ([\\d.]+)$",
+"Update to {0}",
+[0]
+],
+[
+"^Скачиваю: (\\d+)%$",
+"Downloading: {0}%",
+[0]
+],
+[
+"^Сейчас стоит ([\\d.]+)\\. SafeDrop скачает новую версию с GitHub, проверит подпись и обновится\\. Android может попросить подтвердить установку\\.( Звонок прервётся\\.)?$",
+"You have {0}. SafeDrop will download the new version from GitHub, check its signature and update. Android may ask you to confirm the installation.{1}",
+[0, 1]
 ]
 ];

@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.appcompat.app.AppCompatActivity
@@ -28,6 +29,12 @@ class UrlArgs {
 @InvokeArg
 class FileArgs {
   lateinit var path: String
+}
+
+@InvokeArg
+class UpdateArgs {
+  lateinit var path: String
+  lateinit var version: String
 }
 
 @InvokeArg
@@ -83,6 +90,46 @@ class SdAndroidPlugin(private val first: Activity) : Plugin(first) {
     val r = app.tauri.plugin.JSObject()
     r.put("free", free)
     invoke.resolve(r)
+  }
+
+  /** Разрешено ли ставить обновления; on — открыть эту настройку Android. */
+  @Command
+  fun updateReady(invoke: Invoke) {
+    val args = invoke.parseArgs(KeepArgs::class.java)
+    val ready = Build.VERSION.SDK_INT < 26 || activity.packageManager.canRequestPackageInstalls()
+    if (args.on && !ready) {
+      try {
+        activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)))
+      } catch (e: Exception) {
+        try { activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } catch (e2: Exception) {}
+      }
+    }
+    val r = app.tauri.plugin.JSObject()
+    r.put("ready", ready)
+    invoke.resolve(r)
+  }
+
+  @Command
+  fun updateVerify(invoke: Invoke) = update(invoke, false)
+
+  @Command
+  fun updateInstall(invoke: Invoke) = update(invoke, true)
+
+  /** Проверить скачанный APK и, если надо, поставить (AppUpdate) — не в потоке окна. */
+  private fun update(invoke: Invoke, install: Boolean) {
+    val args = invoke.parseArgs(UpdateArgs::class.java)
+    val ctx = activity.applicationContext
+    Thread {
+      try {
+        val file = File(args.path)
+        val bad = AppUpdate.problem(ctx, file, args.version)
+        if (bad != null) { invoke.reject(bad); return@Thread }
+        if (install) AppUpdate.install(ctx, file)
+        invoke.resolve()
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: "error")
+      }
+    }.start()
   }
 
   @Command

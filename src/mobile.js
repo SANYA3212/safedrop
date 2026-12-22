@@ -13,11 +13,6 @@ const $ = (s) => document.querySelector(s);
 let app = null; // mobileApi из app.js, когда он загрузится
 let detailsTitle = null; // заголовок панели настроек / профиля
 
-if (root.classList.contains("mobile")) start().catch((e) => {
-  console.error("SafeDrop mobile:", e);
-  root.classList.add("m-ready");
-});
-
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -71,45 +66,77 @@ function sheet(title, items) {
 }
 
 // ---------- экраны и кнопка «назад» ----------
-const SCREENS = ["chat", "settings", "profile"];
+// «section» — страница одного раздела настроек (какого — section)
+const SCREENS = ["chat", "settings", "section", "profile"];
 let screen = "list";
-function applyScreen(name) {
+let section = "";
+let settingsScroll = 0; // где был список разделов — вернуться туда же
+const here = () => ({ m: screen, sec: section, ...(screen === "list" ? { g: 1 } : {}) });
+function applyScreen(name, sec = "") {
   const prev = screen;
+  if (prev === "settings") settingsScroll = $("#details").scrollTop;
   screen = name;
-  for (const s of SCREENS) document.body.classList.toggle("m-" + s, s === name || (s === "chat" && name === "profile"));
+  section = name === "section" ? sec : "";
+  for (const s of SCREENS) document.body.classList.toggle("m-" + s, s === name || (s === "chat" && name === "profile") || (s === "settings" && name === "section"));
+  if (name === "section") showSection(section);
+  if (name === "settings") $("#details").scrollTop = prev === "section" ? settingsScroll : 0;
   if (name === "list" && prev !== "list") {
     app?.closeChat();
     refreshPreviews();
   }
   if (name === "chat") document.body.classList.toggle("m-direct", !app?.isGroupOpen());
-  if (detailsTitle) detailsTitle.textContent = name === "profile" ? "Профиль" : "Настройки";
+  if (detailsTitle) detailsTitle.textContent = name === "profile" ? "Профиль" : name === "section" ? sectionTitle(section) : "Настройки";
 }
-function go(name) {
-  if (name === screen) return;
-  history.pushState({ m: name }, "");
-  applyScreen(name);
+function go(name, sec = "") {
+  if (name === screen && sec === section) return;
+  history.pushState({ m: name, sec }, "");
+  applyScreen(name, sec);
 }
 // «назад» сначала закрывает то, что открыто поверх экрана: меню, окно, экран звонка
-function closeTopmost() {
-  if (scanStop) { scanStop(); return true; }
+const OVERLAYS = [
+  ["#confirm-modal", () => $("#confirm-no").click()],
+  ["#prompt-modal", () => $("#prompt-no").click()],
+  ["#watch-modal", () => $("#watch-x").click()],
+  ["#img-modal", () => $("#img-modal").classList.add("hidden")],
+  ["#group-modal", () => $("#group-cancel").click()],
+  ["#pick-modal", () => $("#pick-cancel").click()],
+  ["#help-modal", () => $("#help-ok").click()],
+  ["#search-modal", () => $("#search-modal").classList.add("hidden")],
+  ["#call-panel", () => $("#cp-close").click()],
+  ["#call-screen", () => $("#cs-min").click()],
+];
+function topOverlay() {
+  if (scanStop) return scanStop;
   const ov = document.querySelector(".m-sheet-ov");
-  if (ov) { ov.remove(); return true; }
-  const shown = (sel) => { const n = $(sel); return n && !n.classList.contains("hidden") ? n : null; };
-  const closers = [
-    ["#img-modal", () => $("#img-modal").classList.add("hidden")],
-    ["#group-modal", () => $("#group-cancel").click()],
-    ["#pick-modal", () => $("#pick-cancel").click()],
-    ["#help-modal", () => $("#help-ok").click()],
-    ["#search-modal", () => $("#search-modal").classList.add("hidden")],
-    ["#call-panel", () => $("#cp-close").click()],
-    ["#call-screen", () => $("#cs-chat").click()],
-  ];
-  for (const [sel, close] of closers) if (shown(sel)) { close(); return true; }
-  return false;
+  if (ov) return () => ov.remove();
+  return OVERLAYS.find(([sel]) => { const n = $(sel); return n && !n.classList.contains("hidden"); })?.[1] || null;
+}
+function closeTopmost() {
+  const close = topOverlay();
+  close?.();
+  return !!close;
+}
+// Список чатов — первая запись истории, и «назад» на нём закрывает SafeDrop.
+// Пока поверх списка что-то открыто, в истории держим лишнюю запись (g): тогда
+// «назад» закрывает это окно, а не приложение. Закрыли кнопкой — запись убираем.
+let skipPop = false;
+function syncGuard() {
+  if (screen !== "list" || skipPop) return;
+  const over = !!topOverlay(), g = !!history.state?.g;
+  if (over && !g) history.pushState({ m: "list", g: 1 }, "");
+  else if (!over && g) { skipPop = true; history.back(); }
+}
+function watchOverlays() {
+  let timer = 0;
+  const later = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(syncGuard, 50); });
+  later.observe(document.body, { childList: true });
+  for (const [sel] of OVERLAYS) if ($(sel)) later.observe($(sel), { attributes: true, attributeFilter: ["class"] });
 }
 window.addEventListener("popstate", (e) => {
-  if (closeTopmost()) { history.pushState({ m: screen }, ""); return; }
-  applyScreen(e.state?.m || "list");
+  if (skipPop) { skipPop = false; syncGuard(); return; }
+  if (closeTopmost()) { history.pushState(here(), ""); setTimeout(syncGuard, 50); return; }
+  applyScreen(e.state?.m || "list", e.state?.sec || "");
+  syncGuard();
 });
 
 // ---------- вход ----------
@@ -314,14 +341,14 @@ function registerLockGuard() {
   tick();
 }
 
-function batteryCard() {
+function batteryCard(onState) {
   const state = el("div", { class: "muted", text: "" });
   const btn = el("button", { text: "Разрешить работу в фоне", onclick: async () => {
     try { await invoke("m_battery", { open: true }); } catch (e) { note(String(e)); }
     setTimeout(fill, 1500);
   } });
   const card = el("div", { class: "card", id: "m-bg-card" },
-    el("b", { text: "Звонки, когда приложение закрыто" }),
+    el("h3", { text: "Звонки, когда приложение закрыто" }),
     el("div", { class: "muted", text: "SafeDrop остаётся на связи в фоне (уведомление «SafeDrop на связи»): звонок приходит, даже если окно закрыто или телефон заблокирован. Чтобы Android его не выключал, разреши работу без ограничений батареи. На Xiaomi ещё: Настройки → Приложения → SafeDrop → «Автозапуск» — включить, «Контроль активности» — «Нет ограничений»." }),
     state, btn,
   );
@@ -331,6 +358,7 @@ function batteryCard() {
       const free = await invoke("m_battery", { open: false });
       state.textContent = free ? "Батарея: без ограничений ✓" : "Батарея: Android может выключать SafeDrop в фоне";
       btn.classList.toggle("hidden", !!free);
+      onState(!!free);
     } catch {}
   }
   card.addEventListener("m-open", fill);
@@ -663,43 +691,148 @@ async function markTransfers() {
 async function openReceived(path) {
   try { await invoke("m_open_file", { path }); } catch (e) { note(String(e)); }
 }
+// Настройки: сверху — кто ты, ниже — список разделов с пояснениями, каждый
+// раздел открывается своей страницей (как настройки на весь экран на ПК).
+// Сами разделы — те же, что на компьютере (index.html, #settings-acc).
+const SETTINGS_NAV = [
+  ["Связь", [
+    ["sec-server", "server", "#2f9e5b", "Сервер", "Адрес, пароль, мой код, мои устройства"],
+    ["sec-call", "call", "#23a559", "Звонки", "Звонки при закрытом приложении, камера"],
+  ]],
+  ["Приложение", [
+    ["sec-audio", "mic", "#e5743a", "Звук", "Микрофон, громкость, шумоподавление"],
+    ["sec-notif", "bell", "#e5484d", "Звуки и уведомления", "Мелодии звонка, сообщений и файлов"],
+    ["sec-chat", "../conversation", "#3b82f6", "Чат", "«Печатает…», прочтение, аудиоплеер"],
+    ["sec-files", "folder", "#0ea5b7", "Файлы", "Куда сохранять, автоприём"],
+  ]],
+  ["Оформление", [
+    ["sec-appearance", "image", "#a855f7", "Внешний вид и темы", "Фон, цвета, текст, экран звонка"],
+    ["sec-language", "globe", "#6366f1", "Язык", "Русский или English"],
+  ]],
+  ["SafeDrop", [
+    ["sec-about", "../download", "#5b8cff", "Обновления", "Версия и автоматическое обновление"],
+    ["sec-system", "settings", "#6b7280", "Система", "Очистка и полный сброс"],
+  ]],
+];
+function sectionTitle(id) {
+  if (id === "sec-profile") return "Профиль";
+  for (const [, rows] of SETTINGS_NAV) for (const r of rows) if (r[0] === id) return r[3];
+  return "Настройки";
+}
+function showSection(id) {
+  document.querySelectorAll("#settings-acc details.set-sec").forEach((d) => d.classList.toggle("m-cur", d.id === id));
+  app?.showSection(id);
+  $("#details").dispatchEvent(new Event("m-open"));
+  $("#details").scrollTop = 0;
+}
+function navRow(icon, color, title, hint, onclick, cls = "") {
+  const tile = el("span", { class: "m-nav-ic" }, ic(icon));
+  tile.style.background = color;
+  return el("button", { type: "button", class: "m-nav-row " + cls, onclick }, tile,
+    el("span", { class: "m-nav-text" }, el("b", { text: title }), hint ? el("small", { text: hint }) : null), el("i", { class: "m-ic m-nav-go", "aria-hidden": "true", style: "--m-icon:url(icons/m/chevron.svg)" }));
+}
 function buildSettings() {
   const det = $("#details");
+  const search = $(".settings-search");
   const title = el("b", { text: "Настройки" });
   const bar = el("div", { class: "m-bar", id: "m-bar-set" }, iconBtn("back", "Назад", () => history.back()), el("div", { class: "m-title" }, title));
   det.prepend(bar);
-  // самое видное место: войти в аккаунт компьютера по QR-коду с его экрана
-  const qr = el("div", { class: "card", id: "m-qr-card" },
-    el("button", { class: "primary m-qr-btn", id: "m-qr-scan", onclick: scanQR }, ic("qr"), el("span", { text: "Сканировать QR-код" })),
-    el("div", { class: "muted", text: "Один аккаунт с компьютером: на ПК — Настройки → Сервер → «Подключить телефон», и наведи камеру на QR-код." }),
-  );
-  det.insertBefore(qr, $(".settings-search"));
-  const bg = batteryCard();
-  det.insertBefore(bg, $(".settings-search"));
+  detailsTitle = title;
+
+  // список разделов
+  const me = el("button", { type: "button", id: "m-me", class: "m-nav-row", onclick: () => go("section", "sec-profile") });
+  const warn = navRow("bell", "#e5a50a", "Звонки могут не приходить", "Android выключает SafeDrop в фоне. Нажми, чтобы исправить", () => go("section", "sec-call"), "m-warn hidden");
+  const nav = el("nav", { id: "m-set-nav" },
+    el("div", { class: "m-nav-group" }, navRow("qr", "#5b8cff", "Сканировать QR-код", "Войти в аккаунт компьютера: на ПК — Настройки → Сервер → «Подключить телефон»", scanQR)),
+    warn);
+  for (const [name, rows] of SETTINGS_NAV) {
+    nav.append(el("h4", { text: name }), el("div", { class: "m-nav-group" },
+      ...rows.map(([id, icon, color, text, hint]) => navRow(icon, color, text, hint, () => go("section", id)))));
+  }
+  nav.append(el("div", { class: "m-nav-group" }, el("button", { type: "button", class: "m-nav-row m-exit", text: "Выйти", onclick: logout })));
+  search.after(nav);
+  search.before(me);
+  const input = $("#set-search");
+  input.addEventListener("input", () => {
+    document.body.classList.toggle("m-set-search", !!input.value.trim());
+    // поиск (app.js) идёт через 250 мс; раздел, где нашлось только скрытое на
+    // телефоне, не показывать пустым заголовком
+    setTimeout(() => document.querySelectorAll("#settings-acc .set-sec").forEach((d) => {
+      d.classList.remove("m-none");
+      d.classList.toggle("m-none", document.body.classList.contains("m-set-search") && ![...d.querySelectorAll(":scope > .card")].some((c) => c.offsetHeight));
+    }), 320);
+  });
+
+  // звонки при закрытом приложении — в разделе «Звонки»
+  const bg = batteryCard((free) => warn.classList.toggle("hidden", free));
+  $("#sec-call > summary").after(bg);
   det.addEventListener("m-open", () => bg.dispatchEvent(new Event("m-open")));
-  // карточка аккаунта: ник, код на сервере, выход
-  const card = el("div", { class: "card", id: "m-account" });
-  det.insertBefore(card, $(".settings-search"));
+
+  // мой код на сервере — в разделе «Сервер»
+  const code = el("div", { class: "card", id: "m-account" });
+  $("#sec-server > summary").after(code);
   const fill = async () => {
     const [st, prof] = await Promise.all([serverStatus(), invoke("get_profile").catch(() => ({}))]);
     const id = st?.my_id || "";
-    const info = el("div", { class: "grow" },
-      el("b", { text: prof?.nickname || "Без ника" }),
-      el("div", { class: "muted", text: st?.addr ? `Сервер: ${st.addr}` : "" }),
+    const nick = prof?.nickname || "Без ника";
+    const on = st?.state === "online";
+    // аватарка — та же, что рисует app.js в «Профиле» (там она уже проверена)
+    const ava = $("#set-my-avatar")?.cloneNode(true) || el("span", { class: "ava lg" });
+    ava.removeAttribute("id");
+    me.replaceChildren(ava, el("span", { class: "m-nav-text" },
+      el("b", { text: nick, "data-no-i18n": "" }),
+      el("small", { class: on ? "on" : "", text: on ? "в сети" : "нет связи с сервером" })));
+    code.replaceChildren(
+      el("h3", { text: "Мой код" }),
       id ? el("code", { text: id }) : el("div", { class: "muted", text: "Код появится, когда будет связь с сервером" }),
-      el("div", { class: "row" },
-        id ? el("button", { text: "Скопировать код", onclick: () => copy(id) }) : null,
-        el("button", { class: "danger", text: "Выйти", onclick: logout }),
-      ),
+      id ? el("div", { class: "row" }, el("button", { text: "Скопировать код", onclick: () => copy(id) })) : "",
     );
-    card.replaceChildren(info);
   };
   det.addEventListener("m-open", fill);
-  detailsTitle = title;
+
+  buildUpdates();
+  // подписи компьютера, которые на телефоне значат другое
+  const h = $("#btn-test-notify")?.closest(".card")?.querySelector("h3");
+  if (h) h.textContent = "Уведомления";
 }
 function openSettings() {
   $("#details").dispatchEvent(new Event("m-open"));
   go("settings");
+}
+// ---------- обновления ----------
+// Ищет, скачивает и ставит общий код (ghupdate.rs, AppUpdate.kt); здесь —
+// полоска над списком чатов и карточка в «Обновлениях».
+function buildUpdates() {
+  const sec = $("#sec-about");
+  const check = $("#set-auto-update").closest("label"), auto = $("#set-auto-install").closest("label");
+  const about = check.nextElementSibling, aboutAuto = auto.nextElementSibling;
+  about.textContent = "SafeDrop сам находит новые версии для Android на GitHub. Когда выйдет новая, над списком чатов появится зелёная полоска.";
+  aboutAuto.textContent = "SafeDrop скачает и поставит новую версию, пока он свёрнут и нет звонка. Android иногда просит подтвердить установку — тогда придёт уведомление.";
+  const btn = el("button", { class: "primary", id: "m-upd-btn", text: "Проверить обновления" });
+  const text = el("b", { text: "" }), pct = el("small", { text: "Нажми, чтобы обновить" });
+  const strip = el("button", { type: "button", id: "m-update", class: "hidden", onclick: () => app?.installUpdate() },
+    ic("../download"), el("span", {}, text, pct));
+  $("#m-list").before(strip);
+  const card = el("div", { class: "card" }, $("#build-info"), $("#upd-gh-status"), el("div", { class: "row" }, btn));
+  const opts = el("div", { class: "card" }, check, about, auto, aboutAuto);
+  sec.querySelector("summary").after(card, opts);
+  let found = "";
+  btn.onclick = async () => {
+    if (found) { app?.installUpdate(); return; }
+    btn.disabled = true;
+    try { await app?.checkUpdate(); } finally { btn.disabled = false; }
+  };
+  window.addEventListener("sd-update", (e) => {
+    found = typeof e.detail === "string" ? e.detail : "";
+    strip.classList.toggle("hidden", !found);
+    text.textContent = `Вышел SafeDrop ${found}`;
+    pct.textContent = "Нажми, чтобы обновить";
+    btn.textContent = found ? `Обновить до ${found}` : "Проверить обновления";
+  });
+  listen("safedrop-gh-update-progress", (e) => {
+    const { done = 0, total = 0 } = e.payload || {};
+    if (total) pct.textContent = done >= total ? "Проверяю подпись и ставлю…" : `Скачиваю: ${Math.floor((done / total) * 100)}%`;
+  }).catch(() => {});
 }
 async function logout() {
   const st = await serverStatus();
@@ -934,6 +1067,66 @@ function registerCallBar() {
   vb.addEventListener("click", (e) => { if (!e.target.closest("button")) $("#vb-open")?.click(); });
 }
 
+// «Чат» на экране звонка: на ПК чат встаёт рядом, на телефоне — экран звонка
+// сворачивается в полоску, и открывается чат этого звонка
+function registerCallChat() {
+  $("#call-screen")?.addEventListener("click", async (e) => {
+    if (!e.target.closest("#cs-chat")) return;
+    e.stopPropagation(); e.preventDefault();
+    $("#cs-min").click();
+    try { await app?.openCallChat(); } catch {}
+    if (!app?.openKey()) return;
+    if (screen === "chat") applyScreen("chat"); else go("chat");
+  }, true);
+}
+
+// ---------- просмотр чужой демонстрации на весь экран ----------
+// Окно просмотра — общее (#watch-modal). На телефоне оно всегда во весь экран;
+// широкую картинку на вертикальном телефоне поворачиваем боком, чтобы она
+// заняла весь экран и при выключенном автоповороте. Касание прячет кнопки.
+function registerViewer() {
+  const modal = $("#watch-modal"), video = $("#watch-video"), turn = $("#watch-fs");
+  if (!modal || !video) return;
+  let manual = null, timer = 0, open = false; // manual — человек сам повернул картинку
+  const layout = () => {
+    const tall = innerHeight > innerWidth, wide = video.videoWidth > video.videoHeight;
+    modal.classList.toggle("m-rot", open && (manual ?? (tall && wide)));
+  };
+  const bars = (show) => {
+    clearTimeout(timer);
+    modal.classList.toggle("m-bare", !show);
+    if (show) timer = setTimeout(() => modal.classList.add("m-bare"), 4000);
+  };
+  const sync = () => {
+    const now = !modal.classList.contains("hidden");
+    if (now === open) return;
+    open = now; manual = null;
+    try { window.SdInsets?.viewer?.(open); } catch {}
+    if (open) bars(true); else clearTimeout(timer);
+    layout();
+  };
+  new MutationObserver(sync).observe(modal, { attributes: true, attributeFilter: ["class"] });
+  for (const ev of ["loadedmetadata", "resize"]) video.addEventListener(ev, layout);
+  // телефон повернули сам — картинка снова ровно
+  let tall = innerHeight > innerWidth;
+  window.addEventListener("resize", () => {
+    const now = innerHeight > innerWidth;
+    if (now !== tall) { tall = now; manual = null; }
+    layout();
+  });
+  modal.addEventListener("click", (e) => {
+    if (e.target.closest("#watch-fs")) {
+      e.stopPropagation(); e.preventDefault();
+      manual = !modal.classList.contains("m-rot");
+      layout();
+      bars(true);
+    } else if (e.target.closest(".sfull-bar")) bars(true);
+    else bars(modal.classList.contains("m-bare"));
+  }, true);
+  modal.addEventListener("input", () => bars(true));
+  turn.replaceChildren(ic("../rotate-right"));
+}
+
 function registerVoiceGesture() {
   const btn = $("#btn-record-audio");
   if (!btn) return;
@@ -1032,6 +1225,7 @@ async function start() {
   if (vp) vp.content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, interactive-widget=resizes-content";
   history.replaceState({ m: "list" }, "");
   registerPickers();
+  watchOverlays();
   buildList();
   buildChat();
   buildSettings();
@@ -1050,6 +1244,8 @@ async function start() {
   registerCameraFlip();
   registerAttachMenu();
   registerCallBar();
+  registerCallChat();
+  registerViewer();
   registerScreenShare();
   decorate();
   refreshPreviews();
@@ -1062,3 +1258,9 @@ async function start() {
   // свои отправленные сообщения событий не дают — обновлять список, пока он виден
   setInterval(() => { if (screen === "list" && !document.hidden) refreshPreviews(); }, 8000);
 }
+
+// в самом конце: к запуску все константы файла уже должны быть заданы
+if (root.classList.contains("mobile")) start().catch((e) => {
+  console.error("SafeDrop mobile:", e);
+  root.classList.add("m-ready");
+});
