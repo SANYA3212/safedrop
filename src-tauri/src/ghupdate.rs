@@ -16,6 +16,8 @@ const REPO: &str = "SANYA3212/safedrop";
 /// Установщик ~10 МБ; всё намного больше — не наш файл.
 const MAX_DOWNLOAD: usize = 200 * 1024 * 1024;
 const MAX_HEAD: usize = 64 * 1024;
+/// Лента выпусков — около 40 КБ, вместе с описаниями.
+const MAX_FEED: usize = 4 * 1024 * 1024;
 
 fn tls() -> Result<Arc<rustls::ClientConfig>, String> {
     static CFG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
@@ -207,13 +209,62 @@ pub fn clear_downloads() {
     let _ = std::fs::remove_dir_all(download_dir());
 }
 
-/// Есть ли на GitHub версия новее этой: {current, latest, available}.
+/// Сколько выпусков вышло после `current`, не считая тех, что новее `latest`.
+/// `feed` — лента выпусков GitHub (последние 10). Выпуски Android
+/// (`v0.3.48-android`) — не наши: `version_from_tag_url` их не признаёт.
+fn releases_behind(feed: &str, current: &str, latest: &str) -> usize {
+    use std::cmp::Ordering::Greater;
+    let newer: std::collections::HashSet<String> = feed
+        .split("href=\"")
+        .skip(1)
+        .filter_map(|s| version_from_tag_url(s.split('"').next()?))
+        .filter(|v| crate::transfer::cmp_ver(v, current) == Greater && crate::transfer::cmp_ver(v, latest) != Greater)
+        .collect();
+    newer.len()
+}
+
+/// На сколько выпусков отстаём. Лента не открылась — 1: просто покажем кнопку.
+async fn behind(current: &str, latest: &str) -> usize {
+    let Ok(url) = tauri::Url::parse(&format!("https://github.com/{REPO}/releases.atom")) else { return 1 };
+    match get(&url, MAX_FEED, |_, _| {}).await {
+        Ok(r) if r.status == 200 => releases_behind(&String::from_utf8_lossy(&r.body), current, latest).max(1),
+        _ => 1,
+    }
+}
+
+/// Игра, кино или показ слайдов на весь экран.
+#[cfg(windows)]
+fn fullscreen_app() -> bool {
+    use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
+    unsafe { SHQueryUserNotificationState() }
+        .is_ok_and(|s| s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE)
+}
+#[cfg(not(windows))]
+fn fullscreen_app() -> bool {
+    false
+}
+
+/// Нельзя обновляться без спроса прямо сейчас: идёт передача файла, открыт
+/// браузер, запущена игра или что-то на весь экран. Звонок и набор сообщения
+/// проверяет интерфейс.
+#[tauri::command]
+pub async fn update_busy(state: tauri::State<'_, crate::state::AppState>) -> Result<bool, String> {
+    let transfer = state.transfers.lock().await.iter().any(|t| t.status == "active" || t.status == "waiting_accept");
+    #[cfg(not(target_os = "android"))]
+    let browser = crate::ytbrowse::is_open();
+    #[cfg(target_os = "android")]
+    let browser = false;
+    Ok(transfer || browser || fullscreen_app() || !crate::activity::running_games().await.is_empty())
+}
+
+/// Есть ли на GitHub версия новее этой: {current, latest, available, behind}.
 #[tauri::command]
 pub async fn check_github_update() -> Result<serde_json::Value, String> {
     let current = crate::app_version();
     let latest = latest_version().await?;
     let available = crate::transfer::cmp_ver(&latest, &current) == std::cmp::Ordering::Greater;
-    Ok(serde_json::json!({ "current": current, "latest": latest, "available": available }))
+    let behind = if available { behind(&current, &latest).await } else { 0 };
+    Ok(serde_json::json!({ "current": current, "latest": latest, "available": available, "behind": behind }))
 }
 
 /// Скачать установщик версии `version` и проверить подпись. Возвращает путь
@@ -310,6 +361,21 @@ mod tests {
     }
 
     #[test]
+    fn counts_missed_releases() {
+        let feed: String = ["0.3.52", "0.3.51", "0.3.50", "0.3.48-android", "0.3.48", "0.3.48", "0.3.47"]
+            .iter()
+            .map(|v| format!("<link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/SANYA3212/safedrop/releases/tag/v{v}\"/>"))
+            .collect();
+        assert_eq!(releases_behind(&feed, "0.3.51", "0.3.51"), 0);
+        assert_eq!(releases_behind(&feed, "0.3.50", "0.3.51"), 1);
+        // 0.3.49 не выпускали: пропущенный номер версией не считается
+        assert_eq!(releases_behind(&feed, "0.3.48", "0.3.51"), 2);
+        assert_eq!(releases_behind(&feed, "0.3.47", "0.3.51"), 3);
+        assert_eq!(releases_behind(&feed, "0.3.51", "0.4.0"), 1);
+        assert_eq!(releases_behind("не лента", "0.3.1", "0.3.51"), 0);
+    }
+
+    #[test]
     fn redirects_only_to_github() {
         let ok = |s: &str| allowed_redirect(&tauri::Url::parse(s).unwrap());
         assert!(ok("https://github.com/SANYA3212/safedrop/releases/download/v1/a.exe"));
@@ -333,6 +399,9 @@ mod tests {
     async fn live_github() {
         let v = latest_version().await.expect("последняя версия");
         println!("последняя версия на GitHub: {v}");
+        let missed = behind("0.3.49", &v).await;
+        println!("после 0.3.49 вышло выпусков: {missed}");
+        assert!(missed >= 2);
         let mut seen = 0;
         let body = fetch_installer(&v, |d, _| seen = d).await.expect("установщик");
         println!("скачано {} байт (прогресс {seen})", body.len());

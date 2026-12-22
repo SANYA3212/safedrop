@@ -401,11 +401,13 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
     };
     {
         let mut local = state.group_sync.lock().await;
-        // checked against the live records: a rejoin accepted earlier in this
-        // batch makes its member trusted for the records that follow
+        // приглашение в группу, принятое выше в этом же кадре, делает
+        // пригласившего участником и для записей ниже (название, аватарка):
+        // иначе аватарка новой группы отбрасывалась, пока группа не появится
+        let invited: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
         let trusted = |gid: &str, local: &GroupSyncState| match &src_addrs {
             None => true,
-            Some(src) => current_member(gid, src, &local_groups, local),
+            Some(src) => current_member(gid, src, &local_groups, local) || invited.borrow().contains(gid),
         };
         let unknown = |gid: &str, local: &GroupSyncState| !group_known(gid, &local_groups, local);
         let stored = |l: &GroupSyncState| l.deleted.len() + l.departures.len() + l.rejoins.len() + l.metas.len();
@@ -516,6 +518,7 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
             }
             rejoin.name = rejoin.name.chars().take(40).collect();
             if local.departures.iter().any(|d| d.group_id == rejoin.group_id && d.member_ip == rejoin.member_ip && d.left_at >= rejoin.joined_at) { continue; }
+            if invite { invited.borrow_mut().insert(rejoin.group_id.clone()); }
             let rejoin_group_id = rejoin.group_id.clone();
             let rejoin_member_ip = rejoin.member_ip.clone();
             rejoin.members.push(rejoin.member_ip.clone());
@@ -578,15 +581,6 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
     let groups_changed = {
         let mut groups = state.groups.lock().await;
         let old = groups.clone();
-        for meta in &all_metas {
-            if let Some(group) = groups.iter_mut().find(|g| g.id == meta.id) {
-                if meta.updated_at >= group.updated_at {
-                    if !meta.name.is_empty() { group.name = meta.name.clone(); }
-                    group.avatar = meta.avatar.clone();
-                    group.updated_at = meta.updated_at;
-                }
-            }
-        }
         groups.retain(|g| !all_deleted.contains(&g.id) && !local_departures.contains(&g.id));
         for rejoin in &all_rejoins {
             if all_deleted.contains(&rejoin.group_id) { continue; }
@@ -602,6 +596,17 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
         }
         for group in groups.iter_mut() {
             group.members.retain(|member| !all_departures.iter().any(|d| d.group_id == group.id && d.member_ip == *member));
+        }
+        // название и аватарка — после приглашений: группа из приглашения в этом
+        // же кадре получает их сразу, а не со следующим hello
+        for meta in &all_metas {
+            if let Some(group) = groups.iter_mut().find(|g| g.id == meta.id) {
+                if meta.updated_at >= group.updated_at {
+                    if !meta.name.is_empty() { group.name = meta.name.clone(); }
+                    group.avatar = meta.avatar.clone();
+                    group.updated_at = meta.updated_at;
+                }
+            }
         }
         *groups != old
     };
@@ -648,11 +653,18 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
         let value = value.clone();
         let sends = sends.clone();
         tokio::spawn(async move {
-            let Ok(_permit) = sends.acquire_owned().await else { return };
-            let _ = tokio::time::timeout(
-                std::time::Duration::from_secs(15),
-                crate::quic::send_frame_dual(&app, &ip, port, (*value).clone(), false),
-            ).await;
+            // не дошло (обрыв, тайм-аут) — ещё две попытки: иначе название или
+            // аватарка группы терялись до следующего hello, а через сервер он
+            // бывает только при входе контакта в сеть
+            for wait in [0u64, 20, 90] {
+                if wait > 0 { tokio::time::sleep(std::time::Duration::from_secs(wait)).await; }
+                let Ok(_permit) = sends.clone().acquire_owned().await else { return };
+                let sent = tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    crate::quic::send_frame_dual(&app, &ip, port, (*value).clone(), false),
+                ).await;
+                if matches!(sent, Ok(Ok(_))) { return; }
+            }
         });
     }
 }
@@ -809,7 +821,9 @@ pub(crate) async fn process_frame(
                         {
                             return Ok(());
                         }
-                        if !group_name.is_empty() {
+                        // название из сообщения — только для групп без записи о
+                        // переименовании: у отправителя оно может быть ещё старым
+                        if !group_name.is_empty() && meta.is_none() && g.updated_at == 0 {
                             g.name = group_name.clone();
                         }
                         if let Some(meta) = &meta {

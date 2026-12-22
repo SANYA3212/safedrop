@@ -286,15 +286,91 @@ function hexA(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 // ---------- видео на фоне окна ----------
-// Без звука, по кругу. Пока окно свёрнуто или спрятано в трей, видео стоит на
-// паузе: не декодируется и не грузит процессор/видеокарту.
+// Без звука, по кругу. Видео стоит на паузе (не декодируется и не грузит
+// процессор/видеокарту), пока окно свёрнуто, спрятано в трей или открыто на
+// основном экране без дела: не в фокусе и мышка не над ним. На втором экране
+// играет и без фокуса.
 const BG_VIDEO_EXT = /\.(mp4|m4v|webm|mov|mkv)$/i;
 function isBgVideo(path) { return BG_VIDEO_EXT.test(path || ""); }
 let bgVideoSync = 0;
-let memLow = false; // WebView2 сейчас в режиме «меньше памяти» (set_memory_low)
+// Окно спрятано дольше BG_FREE_MS — отдаём видеопамять фона и кэши WebView2;
+// показали — возвращаем с того же места. Видно, но без дела — только кэши.
+const BG_FREE_MS = 20000;
+let bgHiddenAt = 0, bgIdleAt = 0, uiMemoryLow = false;
+let bgPaused = false, bgHover = false;
+document.documentElement.addEventListener("pointerenter", () => { bgHover = true; syncBgVideo(); });
+document.documentElement.addEventListener("pointerleave", () => { bgHover = false; syncBgVideo(); });
+// Окно на основном (или единственном) экране. Не узнали — считаем, что нет:
+// лучше лишний раз играть, чем замереть на виду.
+async function bgOnMainScreen() {
+  const api = window.__TAURI__?.window;
+  try {
+    const [cur, main] = await Promise.all([api.currentMonitor(), api.primaryMonitor()]);
+    return !!cur && !!main && cur.position.x === main.position.x && cur.position.y === main.position.y;
+  } catch { return false; }
+}
+function bgVideoLoad(v, src) {
+  const at = v.dataset.src ? v.currentTime : 0; // тот же ролик, но лёгкая копия — продолжаем с места
+  v.dataset.src = src;
+  if (v.dataset.freed) return; // окно спрятано: загрузится при показе
+  v.src = tauriFile(src);
+  if (at > 0) v.currentTime = at;
+  if (!bgPaused) v.play().catch(() => {}); // новый src сам не продолжает
+}
+function bgVideoFree(v) {
+  if (!v || v.dataset.freed) return;
+  v.dataset.freed = "1"; v.dataset.at = v.currentTime;
+  v.pause(); v.removeAttribute("src"); v.load();
+}
+function bgVideoBack(v) {
+  if (!v || !v.dataset.freed) return;
+  delete v.dataset.freed;
+  if (!v.dataset.src) return;
+  v.src = tauriFile(v.dataset.src);
+  v.currentTime = Number(v.dataset.at) || 0;
+  if (!bgPaused) v.play().catch(() => {});
+}
+function syncMemory(gone, idle) {
+  if (!gone) bgHiddenAt = 0;
+  else if (!bgHiddenAt) bgHiddenAt = Date.now();
+  if (!gone && !idle) bgIdleAt = 0;
+  else if (!bgIdleAt) bgIdleAt = Date.now();
+  const free = gone && Date.now() - bgHiddenAt >= BG_FREE_MS;
+  const v = $("#bg-video");
+  if (free) bgVideoFree(v); else bgVideoBack(v);
+  const low = bgIdleAt > 0 && Date.now() - bgIdleAt >= BG_FREE_MS && !inVoice(); // во время звонка страницу не ужимаем
+  if (low === uiMemoryLow) return;
+  uiMemoryLow = low;
+  invoke("ui_memory", { low }).catch(() => {});
+}
+// Ролик больше или чаще, чем выбрано в «Оформлении», ядро один раз пережимает в
+// лёгкую копию. Готовую берём сразу; если её ещё делают — пока играет то, что
+// играло (сменили качество), или оригинал.
+let bgVideoAsk = 0;
+const BG_VIDEO_NOTE = "Чем меньше качество и кадров, тем меньше памяти занимает фон. Сам файл не меняется.";
+function bgVideoLimit() { return { height: settings.bg_video_height ?? 720, fps: settings.bg_video_fps ?? 30 }; }
+async function bgVideoPick(v, path) {
+  const ask = ++bgVideoAsk;
+  const light = invoke("light_bg_video", { path, ...bgVideoLimit() }).catch(() => path);
+  const mine = (p) => p && ask === bgVideoAsk && v.isConnected && v.dataset.path === path && v.dataset.src !== p;
+  const first = await Promise.race([light, new Promise((r) => setTimeout(r, 700, null))]);
+  const now = first || v.dataset.src || path;
+  if (mine(now)) { bgVideoLoad(v, now); syncBgVideo(); }
+  if (!first && ask === bgVideoAsk) $("#bg-video-note").textContent = "Готовлю видео, это займёт несколько секунд…";
+  const best = await light;
+  if (mine(best)) { bgVideoLoad(v, best); syncBgVideo(); }
+  if (ask === bgVideoAsk) $("#bg-video-note").textContent = BG_VIDEO_NOTE;
+}
+// Списки «Качество видео» и «Кадров в секунду»: показать выбор, включить для видео.
+function bgVideoControls(isVideo) {
+  const { height, fps } = bgVideoLimit();
+  for (const [id, value] of [["#bg-video-height", height], ["#bg-video-fps", fps]]) { $(id).value = String(value); $(id).disabled = !isVideo; }
+}
 function setBgVideo(path) {
   let v = $("#bg-video");
   if (!path) {
+    bgVideoAsk++; // копию, которую ещё делают, уже не ждём
+    $("#bg-video-note").textContent = BG_VIDEO_NOTE;
     if (v) { v.pause(); v.removeAttribute("src"); v.load(); v.remove(); } // отпустить декодер и буферы
     return;
   }
@@ -303,10 +379,14 @@ function setBgVideo(path) {
     v.id = "bg-video";
     v.muted = true; v.loop = true; v.playsInline = true; v.disablePictureInPicture = true;
     v.setAttribute("aria-hidden", "true");
-    v.onerror = () => toast("Видео для фона не открывается: " + fileName(v.dataset.path || ""), true);
+    v.onerror = () => {
+      // лёгкая копия испорчена или удалена — играем сам ролик
+      if (v.dataset.src && v.dataset.src !== v.dataset.path) return bgVideoLoad(v, v.dataset.path);
+      toast("Видео для фона не открывается: " + fileName(v.dataset.path || ""), true);
+    };
     $("#bg").appendChild(v);
   }
-  if (v.dataset.path !== path) { v.dataset.path = path; v.src = tauriFile(path); }
+  if (v.dataset.path !== path) { v.dataset.path = path; delete v.dataset.src; v.dataset.at = 0; void bgVideoPick(v, path); }
   syncBgVideo();
 }
 async function bgWindowHidden() {
@@ -324,17 +404,15 @@ async function syncBgVideo() {
     invoke("fullscreen_app_running").catch(() => false),
     w?.isFocused ? w.isFocused().catch(() => document.hasFocus()) : document.hasFocus(),
   ]);
-  if (gen !== bgVideoSync) return;
   const gone = document.hidden || hidden;
+  const idle = !gone && !focused && !bgHover && await bgOnMainScreen();
+  if (gen !== bgVideoSync) return;
   setUiHidden(gone, gone || (!!fullscreen && !focused));
-  // свёрнуто/в трее и нет звонка или показа экрана — WebView2 урезает память
-  try {
-    const low = gone && !inVoice() && !voiceStarting && !Object.keys(myShares).length;
-    if (low !== memLow && !isDemo) { memLow = low; invoke("set_memory_low", { low }).catch(() => {}); }
-  } catch {}
+  bgPaused = uiPaused || idle;
+  syncMemory(gone, idle);
   const v = $("#bg-video");
-  if (!v) return;
-  if (uiPaused) { if (!v.paused) v.pause(); }
+  if (!v || !v.getAttribute("src")) return;
+  if (bgPaused) { if (!v.paused) v.pause(); }
   else if (v.paused) v.play().catch(() => {});
 }
 document.addEventListener("visibilitychange", syncBgVideo);
@@ -422,6 +500,7 @@ function applyTheme() {
   $("#th-bg-gradient-angle-v").textContent = `${$("#th-bg-gradient-angle").value}°`;
   $("#bg-gradient-preview").style.background = t.bg_gradient;
   $("#th-bg-image-name").textContent = t.bg_image ? (isBgVideo(t.bg_image) ? "Видео: " : "") + fileName(t.bg_image) : "Картинка или видео не выбраны";
+  bgVideoControls(t.bg_mode === "image" && isBgVideo(t.bg_image));
   // Не скрываем поля режима: поиск по настройкам должен находить их всегда.
   document.querySelectorAll("[data-theme-bg]").forEach((el) => { el.disabled = el.dataset.themeBg !== t.bg_mode; });
   document.querySelectorAll("[data-theme-button-gradient]").forEach((el) => { el.disabled = t.button_mode === "color"; });
@@ -567,6 +646,7 @@ async function loadAll() {
   $("#set-tray").checked = settings.minimize_to_tray;
   $("#set-ctxmenu").checked = !!settings.ctx_menu;
   if ($("#set-auto-update")) $("#set-auto-update").checked = settings.auto_update !== false;
+  ghAutoSync();
   if (hostOs === "windows") refreshWin11Menu();
   const st = $("#set-show-typing");
   if (st) st.checked = settings.show_typing !== false;
@@ -1093,8 +1173,8 @@ $("#group-save").onclick = async () => {
       for (const r of rows.filter((x) => !x.on && x.was)) for (const ip of r.ips) await invoke("group_remove_member", { id, ip });
       if (newAvatar) await invoke("set_group_avatar", { id, avatar });
     } else {
-      const g = await invoke("create_group", { name, members: rows.filter((r) => r.on).map((r) => r.ip) });
-      if (avatar) await invoke("set_group_avatar", { id: g.id, avatar });
+      // аватарка — сразу в приглашении: участники получают группу целиком
+      await invoke("create_group", { name, members: rows.filter((r) => r.on).map((r) => r.ip), avatar });
     }
     groups = await invoke("get_groups"); normalizeGroups(); renderGroups(); renderConv(); renderPeerCard();
     $("#group-modal").classList.add("hidden"); toast("Группа сохранена");
@@ -1533,11 +1613,64 @@ function renderPinned() {
   }
 }
 
+// Картинки чата далеко от видимой части не загружаем: сотня распакованных
+// занимает больше 70 МБ. На их месте — пустая картинка тех же размеров, поэтому
+// прокрутка не прыгает; за три экрана до показа ставится настоящая.
+// Размер картинки [ширина, высота] из начала файла; не разобрали — null.
+function dataImageSize(src) {
+  try {
+    const bin = atob(src.slice(src.indexOf(",") + 1, src.indexOf(",") + 1 + 65536).replace(/=+$/, "").replace(/^((?:.{4})*).{1,3}$/, "$1"));
+    const c = (i) => bin.charCodeAt(i), be = (i) => (c(i) << 8) | c(i + 1), le = (i) => c(i) | (c(i + 1) << 8);
+    let size = null;
+    if (bin.startsWith("\x89PNG")) size = [be(16) * 65536 + be(18), be(20) * 65536 + be(22)];
+    else if (bin.startsWith("GIF8")) size = [le(6), le(8)];
+    else if (bin.startsWith("RIFF") && bin.slice(8, 15) === "WEBPVP8") {
+      const kind = bin[15];
+      if (kind === "X") size = [1 + le(24) + c(26) * 65536, 1 + le(27) + c(29) * 65536];
+      else if (kind === "L") size = [1 + (le(21) & 0x3fff), 1 + ((le(22) >> 6) | ((c(24) & 15) << 10))];
+      else size = [le(26) & 0x3fff, le(28) & 0x3fff];
+    } else if (c(0) === 0xff && c(1) === 0xd8) {
+      for (let i = 2; i + 9 < bin.length && c(i) === 0xff;) {
+        const kind = c(i + 1);
+        if (kind === 0xff) { i++; continue; }
+        if (kind >= 0xc0 && kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(kind)) { size = [be(i + 7), be(i + 5)]; break; }
+        i += 2 + be(i + 2);
+      }
+    }
+    return size && size.every((v) => v > 0 && v <= 65535) ? size : null;
+  } catch { return null; }
+}
+// Прозрачный GIF: размеры любые, а весит 43 байта.
+function blankImage([w, h]) {
+  return "data:image/gif;base64," + btoa(String.fromCharCode(71, 73, 70, 56, 57, 97, w & 255, w >> 8, h & 255, h >> 8, 128, 0, 0, 0, 0, 0, 255, 255, 255, 33, 249, 4, 1, 0, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0, 59));
+}
+const chatImgObserver = new IntersectionObserver((entries) => {
+  for (const { target: img, isIntersecting } of entries) {
+    if (!img.isConnected) chatImgObserver.unobserve(img);
+    else if (isIntersecting && img._sdOff) { img._sdOff = false; img.src = img._sdSrc; }
+    else if (!isIntersecting && !img._sdOff && img._sdSize && img.offsetWidth) { img._sdOff = true; img.src = blankImage(img._sdSize); }
+  }
+}, { root: $("#messages"), rootMargin: "300% 0px" });
+function watchChatImg(img, src) {
+  img._sdSrc = src;
+  img._sdSize = dataImageSize(src);
+  img._sdOff = !!img._sdSize;
+  img.src = img._sdOff ? blankImage(img._sdSize) : src;
+  img.addEventListener("load", () => {
+    if (img._sdOff) return;
+    const [w, h] = img._sdSize || [];
+    if (w === img.naturalWidth && h === img.naturalHeight) return;
+    img._sdSize = img.naturalWidth <= 65535 && img.naturalHeight <= 65535 ? [img.naturalWidth, img.naturalHeight] : null; // повёрнутое фото: стороны поменялись
+    chatLayout?.();
+  });
+  chatImgObserver.observe(img);
+}
+
 function buildRow(m, p, g, myLetter, myNick, quote = quoteOf(m), avatar = rowAvatar(m, p, g, myLetter)) {
   const me = !!m.from_me;
   const { av, letter } = avatar;
   const images = msgImages(m);
-  const imgsHTML = images.length ? `<div class="chat-imgs">${images.map((src, i) => `<img class="chat-img" data-i="${i}" src="${esc(safeImg(src))}" />`).join("")}</div>` : "";
+  const imgsHTML = images.length ? `<div class="chat-imgs">${images.map((_, i) => `<img class="chat-img" data-i="${i}" />`).join("")}</div>` : "";
   const editMark = m.edited_at ? `<span class="medit">изм.</span>` : "";
   const d = document.createElement("div");
   d.className = "msgrow" + (me ? " me" : "");
@@ -1546,7 +1679,11 @@ function buildRow(m, p, g, myLetter, myNick, quote = quoteOf(m), avatar = rowAva
   d.querySelector(".ava.sm > span")._sdHtml = avaInner(av, letter);
   d._sdQuoteHtml = quoteHTML(quote);
   d._sdReactionsHtml = reactionsHTML(m, myNick);
-  d.querySelectorAll(".chat-img").forEach((img) => { img.onclick = () => openImg(images[Number(img.dataset.i)]); });
+  d.querySelectorAll(".chat-img").forEach((img) => {
+    const src = images[Number(img.dataset.i)];
+    img.onclick = () => openImg(src);
+    watchChatImg(img, safeImg(src));
+  });
   if (m.audio) d.querySelector(".mbody").insertBefore(isChatVideo(m.audio) ? createVideoPlayer(m.audio) : createAudioPlayer(m.audio), d.querySelector(".mbody > p"));
   d.querySelector(".mdel").onclick = () => openDel({ mode: "msg", id: m.id, mine: me });
   d.oncontextmenu = (e) => { e.preventDefault(); openMsgMenu(e, m); };
@@ -2723,7 +2860,7 @@ async function micFailed(e) {
   if (name === "NotFoundError" || (name === "OverconstrainedError" && !e?.constraint)) return toast("Микрофон не найден: проверь, что он подключён и включён в настройках звука системы", true);
   if (name !== "NotAllowedError" && name !== "SecurityError") return toast("Микрофон: " + (e?.message || e), true);
   if (hostOs !== "windows") return showHelp("Микрофон заблокирован", micHelpLinux());
-  showHelp("Микрофон заблокирован", MIC_HELP, "<svg class='ic' viewBox='0 0 24 24'><path d='M20,11A8,8,0,0,0,5.64,6.64L4,8.29V4H8.29l1.59,1.59A10,10,0,0,1,22,13Z'/><path d='M4,13A8,8,0,0,0,18.36,17.36L20,15.71V20H15.71l-1.59-1.59A10,10,0,0,1,2,11Z'/></svg> Сбросить запрет (перезапуск)", async () => { toast("Перезапускаю для сброса…"); await invoke("fix_mic_blocked").catch((x) => toast("" + x, true)); });
+  showHelp("Микрофон заблокирован", await micBlockedHelp(e), "<svg class='ic' viewBox='0 0 24 24'><path d='M20,11A8,8,0,0,0,5.64,6.64L4,8.29V4H8.29l1.59,1.59A10,10,0,0,1,22,13Z'/><path d='M4,13A8,8,0,0,0,18.36,17.36L20,15.71V20H15.71l-1.59-1.59A10,10,0,0,1,2,11Z'/></svg> Сбросить запрет (перезапуск)", async () => { toast("Перезапускаю для сброса…"); await invoke("fix_mic_blocked").catch((x) => toast("" + x, true)); });
 }
 // getUserMedia с запасными вариантами: сохранённый deviceId может устареть (в WebKit
 // идентификаторы устройств меняются между запусками), а жёсткие пределы камеры —
@@ -2746,6 +2883,30 @@ const MIC_HELP = `<ol>
 <li>Если пишет «заблокирован»: открой кнопкой «Настройки Windows» страницу микрофона и включи доступ + доступ классическим приложениям. Закрой программы, занявшие микрофон (Discord, Zoom, OBS).</li>
 <li>Если раньше нажимал «Запретить» и запрет запомнился — жми красную кнопку ниже: приложение перезапустится и забудет старый запрет (контакты и настройки сохранятся).</li>
 </ol>`;
+// SafeDrop сам микрофон своему окну не запрещает: отказ пришёл от Windows или
+// антивируса. Смотрим настройки Windows и называем выключенный переключатель.
+const MIC_BLOCK_WHY = {
+  policy: "Микрофон запретил администратор этого компьютера (групповая политика). Так бывает на рабочих и учебных ПК: снять запрет может только администратор.",
+  device: "В Windows выключен «Доступ к микрофону» для всего компьютера. Параметры → Конфиденциальность и защита → Микрофон → включи верхний переключатель.",
+  user: "В Windows выключено «Разрешить приложениям доступ к микрофону». Параметры → Конфиденциальность и защита → Микрофон → включи этот переключатель.",
+  desktop: "В Windows выключено «Разрешить классическим приложениям доступ к микрофону». SafeDrop — классическое приложение, поэтому без этого переключателя микрофона не будет. Он внизу той же страницы.",
+  app: "Windows запомнила запрет именно для SafeDrop. На странице микрофона внизу, в списке классических приложений, включи SafeDrop или Microsoft Edge WebView2.",
+};
+async function micBlockedHelp(e) {
+  let found = null;
+  try { found = await invoke("mic_privacy"); } catch {}
+  const why = Array.isArray(found) ? found.map((k) => MIC_BLOCK_WHY[k]).filter(Boolean) : [];
+  const parts = why.length
+    ? why.map((s) => `<p>${esc(t(s))}</p>`)
+    : Array.isArray(found)
+      ? [`<p>${esc(t("Настройки Windows микрофон не запрещают. Скорее всего, его закрывает антивирус (защита микрофона и веб-камеры в Kaspersky, ESET, Avast и других): разреши там SafeDrop. Ещё проверь, не выключен ли микрофон кнопкой на гарнитуре или ноутбуке."))}</p>`,
+         `<p>${esc(t("Если раньше в SafeDrop нажимали «Запретить», красная кнопка ниже сбросит этот запрет."))}</p>`]
+      : [MIC_HELP];
+  parts.push(`<p><button id="mic-open-win" type="button">${esc(t("Открыть настройки микрофона Windows"))}</button></p>`);
+  if (e?.message) parts.push(`<p class="muted">${esc(t("Ответ системы:"))} ${esc(e.message)}</p>`);
+  setTimeout(() => { const b = $("#mic-open-win"); if (b) b.onclick = () => invoke("open_mic_settings").catch((x) => toast("" + x, true)); });
+  return parts.join("");
+}
 async function initDevices() {
   setMicState("…");
   try { const tmp = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null); tmp?.getTracks().forEach((t) => t.stop()); } catch {}
@@ -3598,6 +3759,7 @@ setInterval(sweepRinging, 2000);
 function dropGroupMember(ip) {
   try { gpc[ip]?.pc.close(); } catch {}
   delete gpc[ip]; dropRemoteVoice(ip);
+  void closeScreensForPeer(ip); // ушёл из звонка — и его показ, и наш показ ему закрываются
   if (!groupCall) return;
   groupCall.members = groupCall.members.filter((m) => m !== ip);
   groupCall.heard?.delete(ip);
@@ -4738,6 +4900,7 @@ function ensureGPC(peerIp) {
     const who = p ? dispName(p) : peerIp;
     if (c.connectionState === "connected") toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M3,9v6h4l5,5V4L7,9Z'/><path d='M16.5,12a4.5,4.5,0,0,0-2.5-4v8A4.5,4.5,0,0,0,16.5,12Z'/><path d='M14,3.23v2.06a7,7,0,0,1,0,13.42v2.06a9,9,0,0,0,0-17.54Z'/></svg> ${esc(who)} в звонке`);
     if (c.connectionState === "failed") toast(`${esc(who)}: нет прямого соединения`, true);
+    if (c.connectionState === "connected") void shareWithJoiner(peerIp); // вошёл позже или вернулся — пусть видит показ
     renderCallPanel(); renderCallStage(); scheduleGroupCallState();
   };
   const audioStream = micTrackStream();
@@ -4769,7 +4932,11 @@ function resendOffer(ip, call) {
   const g = gpc[ip];
   if (!g?.sentOffer || g.pc.remoteDescription) return;
   g.offeredAt = Date.now();
-  invoke("sig_send", { peerIp: ip, payload: meshOfferPayload(call, call.roster || call.members, g.sentOffer, true) }).catch(() => {});
+  // Кандидаты к первому предложению могли уйти, пока у собеседника не было связи,
+  // и потеряться. В текущем описании они уже собраны внутри — шлём его.
+  const ld = g.pc.localDescription;
+  const sdp = ld?.type === "offer" && ld.sdp ? JSON.stringify({ type: ld.type, sdp: ld.sdp }) : g.sentOffer;
+  invoke("sig_send", { peerIp: ip, payload: meshOfferPayload(call, call.roster || call.members, sdp, true) }).catch(() => {});
 }
 async function startGroupCall(g) {
   if (!g?.members?.length) return toast("В группе нет участников", true);
@@ -4870,8 +5037,12 @@ function sendGroupCallState(call, active) {
   const targets = new Set((g?.members || call.members).map(groupPeerIp));
   for (const ip of [myIp, ...myIps]) targets.delete(ip);
   if (active) for (const ip of inCall) targets.delete(ip); // они и так в звонке
-  const payload = { kind: "group-call-state", from: myNick(), group: call.id, session: call.session || "", name: call.name || "", initiator: call.initiator || "", members: [myIp, ...inCall].filter(Boolean).slice(0, 64), active };
+  const payload = groupCallStatePayload(call, active);
   for (const ip of targets) invoke("sig_send", { peerIp: ip, payload }).catch(() => {});
+}
+function groupCallStatePayload(call, active) {
+  const inCall = Object.keys(gpc).filter((ip) => groupMemberState(ip) === "in");
+  return { kind: "group-call-state", from: myNick(), group: call.id, session: call.session || "", name: call.name || "", initiator: call.initiator || "", members: [myIp, ...inCall].filter(Boolean).slice(0, 64), active };
 }
 // после перемен — через полсекунды, и раз в 15 секунд, пока звонок идёт
 function scheduleGroupCallState() {
@@ -4908,7 +5079,10 @@ function onGroupCallState(v) {
   const gid = v?.group, ip = v?.ip;
   if (!gid || !ip || !groups.some((g) => g.id === gid)) return;
   if (groupCall && groupCall.id === gid) { // мы сами в этом звонке
-    if (!sameGroupCall(groupCall, { id: gid, session: v.session || "" })) return;
+    if (!sameGroupCall(groupCall, { id: gid, session: v.session || "" })) {
+      if (v.active && emptyCallLosesTo(groupCall, v)) moveToLiveCall(gid, ip, v);
+      return;
+    }
     if (v.active) healMeshPeer(ip, groupCall);
     else if (!gpc[ip]) dropGroupMember(ip); // вышел, а связаться с ним так и не успели
     return;
@@ -4917,7 +5091,7 @@ function onGroupCallState(v) {
   if (v.active) {
     if (!e || (v.session && e.session && e.session !== v.session)) e = groupCallLive[gid] = { since: Date.now(), session: v.session || "", name: v.name || "", initiator: v.initiator || "", by: {} };
     if (v.name) e.name = v.name;
-    e.by[ip] = { members: Array.isArray(v.members) ? v.members.filter((m) => typeof m === "string") : [], at: Date.now() };
+    e.by[ip] = { members: groupCallMembersOf(gid, v), at: Date.now() };
   } else if (e) {
     delete e.by[ip];
     for (const r of Object.values(e.by)) r.members = r.members.filter((m) => groupPeerIp(m) !== ip);
@@ -4931,6 +5105,30 @@ function onGroupCallState(v) {
     playNotifySound(); pingHidden();
   }
   renderGroups(); renderConv();
+}
+// Мы позвонили в группу заново (после обрыва связи не знали, что звонок идёт), а в
+// ней уже говорят. Пока к нам никто не подключился, переходим в тот звонок.
+// Два пустых звонка сразу: уступает тот, у кого номер сессии больше.
+// В звонок зовём только тех, кто и правда в этой группе: список в сообщении пишет отправитель.
+function groupCallMembersOf(gid, v) {
+  return Array.isArray(v.members) ? v.members.filter((m) => typeof m === "string" && (isMyAddr(m) || groupHasMember(gid, groupPeerIp(m)))) : [];
+}
+function emptyCallLosesTo(call, v) {
+  if (Object.values(gpc).some((x) => x.pc?.remoteDescription) || call.heard?.size) return false;
+  const theirs = groupCallMembersOf(call.id, v).length;
+  return theirs >= 2 || String(v.session || "") < String(call.session || "");
+}
+function moveToLiveCall(gid, ip, v) {
+  const live = new Set([ip, ...groupCallMembersOf(gid, v).map(groupPeerIp)]);
+  // кому наш новый звонок ещё звонит — отбой, они позовутся из идущего звонка
+  for (const x of Object.keys(gpc)) {
+    if (!live.has(x)) invoke("sig_send", { peerIp: x, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
+  }
+  activeCallStartedAt = activeCallAnsweredAt = 0; // наш пустой звонок в историю не пишем
+  endGroupCall(true);
+  groupCallLive[gid] = { notified: true, since: Date.now(), session: v.session || "", name: v.name || "", initiator: v.initiator || "", by: { [ip]: { members: [...live], at: Date.now() } } };
+  toast("В группе уже идёт звонок — входим в него");
+  void joinLiveGroupCall(gid);
 }
 async function joinLiveGroupCall(gid) {
   if (pendingOffer?.group?.id === gid) {
@@ -5246,13 +5444,22 @@ async function startShareStream(stream, label, withAudio, kind = "screen", audio
     return toast("Звонок завершился, демонстрация не запущена", true);
   }
   const shareId = "sh-" + Date.now().toString(36);
-  myShares[shareId] = { stream, pcs: {}, pcsAt: {}, label, targets, callId, kind, audioMode };
+  myShares[shareId] = { stream, pcs: {}, pcsAt: {}, label, targets, callId, kind, audioMode, withAudio };
   stream.getVideoTracks()[0]?.addEventListener("ended", () => stopShare(shareId));
-  for (const ip of targets) {
+  for (const ip of targets) await offerShareTo(shareId, ip);
+  // плитка «мой экран» — рядом с людьми в звонке, а не только во вкладке «Экраны»
+  updateScreenBtn(); updateCameraBtn(); renderStages(); renderCallStage(); updateBusy();
+  toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M14,10V22H4a2,2,0,0,1-2-2V10Z'/><path d='M22,10V20a2,2,0,0,1-2,2H16V10Z'/><path d='M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z'/></svg> ${kind === "camera" ? "Камера включена" : "Показываешь экран"} (${targets.length})${withAudio ? " со звуком" : ""}`);
+}
+// показ одному зрителю: своё соединение и своё предложение
+async function offerShareTo(shareId, ip) {
+  const share = myShares[shareId]; if (!share) return;
+  const { stream, label, withAudio, callId } = share;
+  {
     try {
       const c = new RTCPeerConnection(rtcConfig(ip));
-      myShares[shareId].pcs[ip] = c;
-      myShares[shareId].pcsAt[ip] = Date.now();
+      share.pcs[ip] = c;
+      share.pcsAt[ip] = Date.now();
       const senders = [];
       stream.getTracks().forEach((t) => { try { senders.push(c.addTrack(t, stream)); } catch {} });
       // режем битрейт под качество (на ретрансляции Radmin высокое может висеть)
@@ -5276,9 +5483,22 @@ async function startShareStream(stream, label, withAudio, kind = "screen", audio
       await invoke("sig_send", { peerIp: ip, payload: { kind: "screen-offer", from: myNick(), sdp: JSON.stringify(offer), share_id: shareId, label, with_audio: withAudio, call_id: callId } });
     } catch (e) { toast(`${ip}: ${e}`, true); }
   }
-  // плитка «мой экран» — рядом с людьми в звонке, а не только во вкладке «Экраны»
-  updateScreenBtn(); updateCameraBtn(); renderStages(); renderCallStage(); updateBusy();
-  toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M14,10V22H4a2,2,0,0,1-2-2V10Z'/><path d='M22,10V20a2,2,0,0,1-2,2H16V10Z'/><path d='M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z'/></svg> ${kind === "camera" ? "Камера включена" : "Показываешь экран"} (${targets.length})${withAudio ? " со звуком" : ""}`);
+}
+// Участник вошёл в звонок позже или вернулся после обрыва — шлём ему идущие показы этого звонка.
+async function shareWithJoiner(ip) {
+  const callId = screenCallId();
+  if (!callId || !ip) return;
+  let sent = false;
+  for (const [id, share] of Object.entries(myShares)) {
+    if (share.callId !== callId) continue;
+    const old = share.pcs[ip];
+    if (old && !["failed", "closed", "disconnected"].includes(old.connectionState)) continue;
+    if (old) { try { old.close(); } catch {} delete share.pcs[ip]; delete share.pcsAt[ip]; }
+    if (!(share.targets || []).includes(ip)) share.targets = [...(share.targets || []), ip];
+    await offerShareTo(id, ip);
+    sent = true;
+  }
+  if (sent) { renderStages(); renderCallStage(); updateBusy(); }
 }
 function updateScreenBtn() {
   syncCallScreenControls();
@@ -5324,10 +5544,15 @@ $("#btn-share-dbg").onclick = () => {
   showHelp("Диагностика экранов", `<div class="muted left">${lines.map((l) => esc(l)).join("<br>")}<br><br>Если плитки висят — пришли скрин этого окна.</div>`);
 };
 async function acceptScreenView({ ip, sdp, share_id, label, call_id }) {
-  if (views[share_id]) return;
+  const had = views[share_id];
+  if (had) {
+    // тот же показ заново от того же человека (связь пропадала) — старый просмотр меняем на новый
+    if (had.ip !== ip || had.offerSdp === sdp) return;
+    closeView(share_id, true);
+  }
   const c = new RTCPeerConnection(rtcConfig(ip));
   const stream = new MediaStream();
-  views[share_id] = { pc: c, ip, label: label || `Экран • ${ip}`, callId: call_id || "", stream, volume: 100, muted: false, inbuf: takeEarlyIce("s:" + share_id), createdAt: Date.now(), firstTrackAt: 0 };
+  views[share_id] = { pc: c, ip, offerSdp: sdp, label: label || `Экран • ${ip}`, callId: call_id || "", stream, volume: 100, muted: false, inbuf: takeEarlyIce("s:" + share_id), createdAt: Date.now(), firstTrackAt: 0 };
   c.ontrack = (e) => {
     try { stream.addTrack(e.track); } catch {}
     if (e.track.kind === "audio") {
@@ -6486,6 +6711,12 @@ $("#btn-bg-pick").onclick = async () => {
     applyTheme(); await invoke("save_settings", { settings }); toast("Фон установлен <svg class='ic' viewBox='0 0 24 24'><path d='M9,16.17,4.83,12l-1.42,1.41L9,19,21,7l-1.41-1.41Z'/></svg>");
   } catch (e) { toast("" + e, true); }
 };
+for (const [id, key] of [["#bg-video-height", "bg_video_height"], ["#bg-video-fps", "bg_video_fps"]]) $(id).onchange = (e) => {
+  settings[key] = Number(e.target.value);
+  const v = $("#bg-video");
+  if (v) void bgVideoPick(v, v.dataset.path);
+  invoke("save_settings", { settings }).catch((err) => toast("Не сохранилось: " + err, true));
+};
 $("#btn-bg-clear").onclick = async () => {
   settings.theme = { ...collectTheme(), bg_mode: "gradient", bg_image: "" };
   applyTheme(); try { await invoke("save_settings", { settings }); } catch (e) { return toast("Не сохранилось: " + e, true); } toast("Фон убран");
@@ -6639,9 +6870,46 @@ async function ghCheck(manual = false) {
     const r = await invoke("check_github_update");
     ghShow(r.available ? r.latest : null);
     if (status) status.textContent = r.available ? `На GitHub есть версия ${r.latest}` : `Последняя версия на GitHub — ${r.latest}, у тебя ${r.current}`;
+    if (r.available && r.behind >= 2 && ghAutoAllowed(r.latest) && !(await ghBusyNow())) await ghDownloadAndApply(r.latest, true);
   } catch (e) {
     if (status) status.textContent = "Не удалось проверить обновления: " + e;
   }
+}
+// Отстал на две версии и больше (галочка «Обновлять автоматически») — ставим
+// без вопроса, но только когда SafeDrop никому не нужен прямо сейчас.
+const GH_AUTO_KEY = "safedrop-auto-update"; // {ver, at} — последняя попытка
+const GH_AUTO_RETRY = 6 * 3600 * 1000;      // не вышло — эту же версию снова не раньше
+const GH_AUTO_IDLE = 60000;                 // столько в окне ничего не трогают
+let ghLastInput = Date.now();
+for (const ev of ["pointerdown", "pointermove", "keydown", "wheel"])
+  window.addEventListener(ev, () => { ghLastInput = Date.now(); }, { passive: true, capture: true });
+function ghAutoTried() {
+  try { return JSON.parse(localStorage.getItem(GH_AUTO_KEY)) || null; } catch { return null; }
+}
+function ghAutoAllowed(ver) {
+  if (settings?.auto_update === false || settings?.auto_install === false) return false;
+  const t = ghAutoTried();
+  return !(t && t.ver === ver && Math.abs(Date.now() - t.at) < GH_AUTO_RETRY);
+}
+async function ghBusyNow() {
+  if (inVoice() || voiceRecorder || Date.now() - ghLastInput < GH_AUTO_IDLE) return true;
+  if ($("#chat-input").value.trim() || !$("#confirm-modal").classList.contains("hidden")) return true;
+  if (!$("#call-modal").classList.contains("hidden")) return true;
+  try { return await invoke("update_busy"); } catch { return true; }
+}
+// Галочка «Обновлять автоматически» без поиска обновлений не работает.
+function ghAutoSync() {
+  const box = $("#set-auto-install");
+  if (!box) return;
+  box.checked = settings.auto_install !== false;
+  box.disabled = settings.auto_update === false;
+}
+// После обновления без вопроса сказать, что произошло.
+async function ghAutoReport() {
+  const t = ghAutoTried();
+  if (!t || cmpVer(await refreshMyVer(), t.ver) < 0) return;
+  localStorage.removeItem(GH_AUTO_KEY);
+  toast(`SafeDrop обновился до ${t.ver}`);
 }
 async function ghInstall() {
   const ver = ghLatest;
@@ -6650,13 +6918,21 @@ async function ghInstall() {
   const call = typeof inVoice === "function" && inVoice() ? " Звонок прервётся." : "";
   const yes = await askConfirm(`Обновить SafeDrop до ${ver}?`,
     `Сейчас стоит ${cur}. SafeDrop скачает установщик с GitHub, проверит его подпись, закроется, обновится и запустится снова.${call}`, "Да, обновить");
-  if (!yes) return;
+  if (yes) await ghDownloadAndApply(ver);
+}
+async function ghDownloadAndApply(ver, auto = false) {
+  if (ghBusy) return;
   ghBusy = true;
   const btn = $("#me-update");
   if (btn) btn.disabled = true;
   toast(`Скачиваю SafeDrop ${ver}…`);
   try {
+    if (auto) localStorage.setItem(GH_AUTO_KEY, JSON.stringify({ ver, at: Date.now() }));
     const path = await invoke("download_github_update", { version: ver });
+    if (auto && (settings?.auto_update === false || settings?.auto_install === false || await ghBusyNow())) { // пока качали, человек вернулся
+      localStorage.removeItem(GH_AUTO_KEY);
+      return;
+    }
     toast("Подпись верна — запускаю установщик…");
     await invoke("apply_update", { path, version: ver });
   } catch (e) {
@@ -6680,9 +6956,16 @@ async function ghInstall() {
   const box = $("#set-auto-update");
   if (box) box.onchange = () => {
     settings.auto_update = box.checked;
+    ghAutoSync();
     if (box.checked) ghCheck(); else { ghShow(null); const s = $("#upd-gh-status"); if (s) s.textContent = ""; }
     invoke("save_settings", { settings }).catch((err) => toast("Не сохранилось: " + err, true));
   };
+  const auto = $("#set-auto-install");
+  if (auto) auto.onchange = () => {
+    settings.auto_install = auto.checked;
+    invoke("save_settings", { settings }).catch((err) => toast("Не сохранилось: " + err, true));
+  };
+  setTimeout(() => ghAutoReport().catch(() => {}), 3000);
   $("#me-update")?.addEventListener("click", ghInstall);
   setTimeout(() => ghCheck(), 8000);
   setInterval(() => ghCheck(), 60000);
@@ -7376,12 +7659,8 @@ try {
     toast(`<span style="color:#666">●</span> ${ip} отключился`);
     if (currentCall === ip) { playCallLeaveSound(); hangup(); }
     if (gpc[ip]) {
-      try { gpc[ip].pc.close(); } catch {}
-      delete gpc[ip]; dropRemoteVoice(ip);
-      if (groupCall) {
-        groupCall.members = groupCall.members.filter((m) => m !== ip);
-        playCallLeaveSound();
-      }
+      dropGroupMember(ip); // закрывает и показы с ним
+      if (groupCall) playCallLeaveSound();
       renderCallPanel(); renderCallStage();
       if (groupCall && !Object.keys(gpc).length) endGroupCall(true);
     }
@@ -7451,6 +7730,12 @@ try {
         return;
       }
       if (waiting && pendingOffer.ip === ip && sameGroupCall(waiting, group)) return;
+      // Участник группы звонит в неё заново, не зная, что звонок уже идёт (у него
+      // пропадала связь). Не «занято», а рассказываем ему о звонке — он войдёт в него.
+      if (groupCall && groupCall.id === group.id && !group.mesh && groupHasMember(group.id, ip)) {
+        invoke("sig_send", { peerIp: ip, payload: groupCallStatePayload(groupCall, true) }).catch(() => {});
+        return;
+      }
       if (currentCall || groupCall || pendingOffer || callSetupPeer) {
         missedWhileBusy(ip, from, group);
         // занят: busy — на другом своём устройстве звонок пусть звонит дальше
@@ -7524,10 +7809,10 @@ try {
       void closePendingOffer("missed", false);
       return;
     }
-    if (groupCall && ip && groupCall.members.includes(ip)) {
+    // участника могли уже убрать из списка (связь пропадала), а соединение или показ с ним остались
+    if (groupCall && ip && (groupCall.members.includes(ip) || gpc[ip])) {
       const g = gpc[ip], joined = !!g?.pc.remoteDescription || groupCall.heard?.has(ip);
       const late = g?.ringAt && Date.now() - g.ringAt >= RING_FOR - 5000;
-      void closeScreensForPeer(ip);
       dropGroupMember(ip);
       playCallLeaveSound();
       toast(`${callName(ip)} ${t(joined ? "больше не в звонке" : late ? "не отвечает" : "не взял трубку")}`);
@@ -9209,7 +9494,17 @@ function sweepStale() {
     for (const id of Object.keys(stageTiles)) if (!liveIds.has(id)) delete stageTiles[id];
     toast(`Убрано зависших плиток: ${orphans}`);
   }
+  const inSomeCall = !!(groupCall || currentCall || callSetupPeer || pendingOffer);
   for (const [sid, v] of Object.entries(views)) {
+    // показ из звонка, а звонка у нас уже нет (отбой потерялся) — через 10 с закрываем и просим не слать
+    if (v.callId && !inSomeCall) {
+      v.noCallAt ||= now;
+      if (now - v.noCallAt > 10000) {
+        invoke("sig_send", { peerIp: v.ip, payload: { kind: "screen-stop", from: myNick(), share_id: sid, request: true } }).catch(() => {});
+        closeView(sid, true);
+        continue;
+      }
+    } else v.noCallAt = 0;
     const st = v.pc?.connectionState;
     if (st === "failed" || st === "closed") {
       closeView(sid);
@@ -9261,7 +9556,10 @@ function sweepStale() {
       toast("<svg class='ic' viewBox='0 0 24 24'><path d='M14,10V22H4a2,2,0,0,1-2-2V10Z'/><path d='M22,10V20a2,2,0,0,1-2,2H16V10Z'/><path d='M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z'/></svg> Сигнал потерян — показ закрыт", true);
     }
   }
+  const callNow = screenCallId();
   for (const [sid, s] of Object.entries(myShares)) {
+    // показ был для звонка, а звонок закончился или он уже другой — показ гасим
+    if (s.callId && s.callId !== callNow) { stopShare(sid); continue; }
     // свой источник умер (закрыли окно/экран мимо кнопки) — гасим показ
     try {
       const vt = s.stream ? s.stream.getVideoTracks() : [];

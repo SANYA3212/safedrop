@@ -364,6 +364,8 @@ export const EN = {
 "Искать": "Search",
 "Искать во всех чатах": "Search all chats",
 "Искать обновления": "Check for updates",
+"Обновлять автоматически": "Update automatically",
+"Если вышло уже две новые версии или больше, SafeDrop обновится сам, без вопроса. Во время звонка, игры, передачи файла или пока ты пишешь сообщение он подождёт.": "If two or more new versions are out, SafeDrop updates itself without asking. It waits while you are in a call, playing a game, sending a file or writing a message.",
 "Использовать STUN-сервер Google": "Use Google's STUN server",
 "История звонков": "Call history",
 "История очищена": "History cleared",
@@ -384,6 +386,13 @@ export const EN = {
 "Картинка или видео (без звука, по кругу; на паузе, пока окно свёрнуто)": "Picture or video (muted, looped; paused while the window is minimized)",
 "Картинка или видео не выбраны": "No picture or video selected",
 "Картинка или видео…": "Picture or video…",
+"Качество видео на фоне": "Background video quality",
+"Кадров в секунду у видео на фоне": "Background video frames per second",
+"Качество видео": "Video quality",
+"Кадров в секунду": "Frames per second",
+"Как в файле": "Same as the file",
+"Чем меньше качество и кадров, тем меньше памяти занимает фон. Сам файл не меняется.": "Lower quality and fewer frames use less memory. The file itself does not change.",
+"Готовлю видео, это займёт несколько секунд…": "Preparing the video, this takes a few seconds…",
 "Картинка не добавлена:": "Picture not added:",
 "Картинка не идёт 25+ сек — показ закрыт": "No picture for 25+ s — the share was closed",
 "Картинка скопирована": "Picture copied",
@@ -740,6 +749,16 @@ export const EN = {
 "Сброс": "Reset",
 "Сбросить": "Reset",
 "Сбросить запрет (перезапуск)": "Reset the block (restart)",
+"Микрофон запретил администратор этого компьютера (групповая политика). Так бывает на рабочих и учебных ПК: снять запрет может только администратор.": "The administrator of this computer blocked the microphone (group policy). This happens on work and school PCs: only the administrator can lift it.",
+"В Windows выключен «Доступ к микрофону» для всего компьютера. Параметры → Конфиденциальность и защита → Микрофон → включи верхний переключатель.": "Windows has \"Microphone access\" turned off for the whole computer. Settings → Privacy & security → Microphone → turn on the top switch.",
+"В Windows выключено «Разрешить приложениям доступ к микрофону». Параметры → Конфиденциальность и защита → Микрофон → включи этот переключатель.": "Windows has \"Let apps access your microphone\" turned off. Settings → Privacy & security → Microphone → turn this switch on.",
+"В Windows выключено «Разрешить классическим приложениям доступ к микрофону». SafeDrop — классическое приложение, поэтому без этого переключателя микрофона не будет. Он внизу той же страницы.": "Windows has \"Let desktop apps access your microphone\" turned off. SafeDrop is a desktop app, so it gets no microphone without this switch. It is at the bottom of the same page.",
+"Windows запомнила запрет именно для SafeDrop. На странице микрофона внизу, в списке классических приложений, включи SafeDrop или Microsoft Edge WebView2.": "Windows remembered a block for SafeDrop itself. At the bottom of the microphone page, in the list of desktop apps, turn on SafeDrop or Microsoft Edge WebView2.",
+"Настройки Windows микрофон не запрещают. Скорее всего, его закрывает антивирус (защита микрофона и веб-камеры в Kaspersky, ESET, Avast и других): разреши там SafeDrop. Ещё проверь, не выключен ли микрофон кнопкой на гарнитуре или ноутбуке.": "Windows settings do not block the microphone. Most likely an antivirus blocks it (microphone and webcam protection in Kaspersky, ESET, Avast and others): allow SafeDrop there. Also check that the microphone is not muted by a button on the headset or laptop.",
+"Если раньше в SafeDrop нажимали «Запретить», красная кнопка ниже сбросит этот запрет.": "If someone pressed \"Block\" in SafeDrop before, the red button below resets that block.",
+"Открыть настройки микрофона Windows": "Open Windows microphone settings",
+"Ответ системы:": "System response:",
+"В группе уже идёт звонок — входим в него": "A call is already going on in the group — joining it",
 "Сбросить свой": "Reset your own",
 "Сбросить тему": "Reset theme",
 "Свернуть": "Minimize",
@@ -1422,6 +1441,13 @@ export const EN_PATTERNS = [
 [
 "^Убрано\\ зависших\\ плиток:\\ ([\\s\\S]*?)$",
 "Stuck tiles removed: {0}",
+[
+0
+]
+],
+[
+"^SafeDrop\\ обновился\\ до\\ ([\\s\\S]*?)$",
+"SafeDrop has been updated to {0}",
 [
 0
 ]

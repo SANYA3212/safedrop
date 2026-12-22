@@ -7,6 +7,8 @@ mod ghupdate;
 #[cfg(target_os = "linux")]
 mod linuxaudio;
 mod ident;
+mod memory;
+mod micperm;
 #[cfg(target_os = "android")]
 mod mobile;
 mod peers_cmd;
@@ -316,36 +318,6 @@ fn foreground_covers_monitor() -> bool {
 #[tauri::command]
 async fn fullscreen_app_running() -> bool {
     fullscreen_busy()
-}
-
-/// Окно свёрнуто или в трее и нет звонка — попросить WebView2 тратить меньше
-/// памяти (MemoryUsageTargetLevel = Low, как советует Microsoft для неактивных
-/// окон): скрипты и сеть продолжают работать, движок сбрасывает кэши. Вернулись
-/// в окно — Normal. Старый WebView2 без этой функции — ничего не делаем.
-#[tauri::command]
-async fn set_memory_low(app: tauri::AppHandle, low: bool) -> Result<(), String> {
-    #[cfg(windows)]
-    if let Some(w) = app.get_webview_window("main") {
-        w.with_webview(move |wv| {
-            use webview2_com::Microsoft::Web::WebView2::Win32::{
-                ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
-            };
-            use windows::core::Interface;
-            let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
-            // SAFETY: вызов на потоке окна (with_webview), объект WebView2 живой
-            unsafe {
-                if let Ok(core) = wv.controller().CoreWebView2() {
-                    if let Ok(v19) = core.cast::<ICoreWebView2_19>() {
-                        let _ = v19.SetMemoryUsageTargetLevel(level);
-                    }
-                }
-            }
-        })
-        .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(windows))]
-    let _ = (app, low);
-    Ok(())
 }
 
 async fn refresh_live(app: &tauri::AppHandle, state: &tauri::State<'_, AppState>) -> Vec<Peer> {
@@ -832,16 +804,18 @@ async fn create_group(
     state: tauri::State<'_, AppState>,
     name: String,
     members: Vec<String>,
+    avatar: Option<String>,
 ) -> Result<Group, String> {
     let name = name.trim().chars().take(40).collect::<String>();
     if name.is_empty() {
         return Err("empty name".into());
     }
+    let avatar = avatar.unwrap_or_default();
     let g = Group {
         id: uuid::Uuid::new_v4().to_string(),
         name,
         members: members.into_iter().collect::<std::collections::HashSet<_>>().into_iter().collect(),
-        avatar: String::new(),
+        avatar: if avatar.len() > 300_000 { String::new() } else { avatar },
         updated_at: chrono::Utc::now().timestamp_millis(),
     };
     {
@@ -850,8 +824,18 @@ async fn create_group(
     signal::persist_groups(&state).await;
     let gs: Vec<Group> = state.groups.lock().await.clone();
     let _ = app.emit("safedrop-groups", gs);
+    // Участники сразу получают приглашение (как при добавлении в группу), а
+    // название и аватарку — в том же кадре. Раньше группа появлялась у них
+    // только с первым сообщением, а аватарка до этого отбрасывалась.
+    let rejoins = g.members.iter().map(|m| state::GroupRejoin {
+        group_id: g.id.clone(),
+        member_ip: m.clone(),
+        joined_at: g.updated_at,
+        name: g.name.clone(),
+        members: g.members.clone(),
+    }).collect();
     signal::merge_group_sync(&app, state::GroupSyncState {
-        deleted: Vec::new(), departures: Vec::new(), rejoins: Vec::new(),
+        deleted: Vec::new(), departures: Vec::new(), rejoins,
         metas: vec![state::GroupMeta { id: g.id.clone(), name: g.name.clone(), avatar: g.avatar.clone(), updated_at: g.updated_at }],
     }, None).await;
     Ok(g)
@@ -1471,6 +1455,10 @@ try {{
   Write-Log 'SafeDrop restarted'
 }} catch {{
   Write-Log "UPDATE ERROR: $($_.Exception.Message)"
+  # не вышло — вернуть прежнюю версию в работу: обновление могло идти без человека
+  if ((Test-Path -LiteralPath $appExe) -and -not (Get-Process -Name 'safedrop' -ErrorAction SilentlyContinue)) {{
+    Start-Process -FilePath $appExe -ErrorAction SilentlyContinue
+  }}
 }} finally {{
   # своя временная папка: копия установщика и этот скрипт
   Remove-Item -LiteralPath (Split-Path -Parent $PSCommandPath) -Recurse -Force -ErrorAction SilentlyContinue
@@ -1847,6 +1835,7 @@ async fn factory_reset(
     chatstore::remove_all(&state.app_dir); // chats/, media/, chats.json и его копии
     let _ = std::fs::remove_dir_all(state.app_dir.join("avatars"));
     let _ = std::fs::remove_dir_all(state.app_dir.join("audio-out"));
+    let _ = std::fs::remove_dir_all(memory::cache_dir(&state.app_dir)); // уменьшенный видеофон
     ghupdate::clear_downloads(); // установщики, скачанные с GitHub
     #[cfg(target_os = "android")]
     mobile::clear_outbox(); // файлы, выбранные для отправки
@@ -2946,6 +2935,11 @@ fn fit_to_screen(w: &tauri::WebviewWindow) {
 /// Точка входа: на Windows её вызывает `main.rs`, на Android — сама система.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // отдельный процесс, который только уменьшает видеофон
+    #[cfg(windows)]
+    if memory::child() {
+        return;
+    }
     // до запуска потоков и WebKit: в AppImage вернуть GStreamer системные плагины
     #[cfg(target_os = "linux")]
     linuxaudio::fix_appimage_gstreamer();
@@ -3350,8 +3344,8 @@ pub fn run() {
             send_file, send_update, apply_update, open_url, open_notif_settings, get_transfers, clear_transfers, cancel_transfer, respond_file_offer, test_notify, open_loaddrop, move_loaddrop, get_loaddrop,
             pick_files, pick_image, pick_bg_media, pick_folder, pick_audio, read_image_dataurl,
             clear_peers, scan_debug, factory_reset, open_firewall, set_ctx_menu, refresh_ctx_menu, get_pending_send,
-            fix_mic_blocked, take_mic_reset_flag, clear_cache, open_mic_settings,
-            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, set_memory_low, activity::get_activity, ghupdate::check_github_update, ghupdate::download_github_update,
+            fix_mic_blocked, take_mic_reset_flag, clear_cache, open_mic_settings, micperm::mic_privacy,
+            win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, memory::ui_memory, memory::light_bg_video, activity::get_activity, ghupdate::check_github_update, ghupdate::update_busy, ghupdate::download_github_update,
             server_status, server_configure, server_trust_key, server_ice,
             pair_start, pair_cancel, pair_join,
             // браузер «вместе» — только на компьютере

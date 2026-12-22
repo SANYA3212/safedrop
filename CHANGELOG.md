@@ -13,7 +13,7 @@
 - Android: всё из версии 0.3.51 для Windows. Обучение по окну компьютера на телефоне не показывается (его подсказки указывают на кнопки, которых на телефоне нет).
 
 ### Исправлено
-- SafeDrop меньше ест память. Плеер YouTube из «Смотреть вместе» после звонка закрывается совсем (раньше он оставался до перезапуска отдельным процессом WebView2 на 60–100 МБ и с таймером раз в полсекунды). Открытые чаты больше не копятся в памяти интерфейса вместе со всеми картинками — хранится только открытый и чат звонка; копия всех чатов для глобального поиска удаляется, когда поиск закрыт. Свёрнутое или убранное в трей окно без звонка просит WebView2 тратить меньше памяти (как советует Microsoft для неактивных окон).
+- SafeDrop меньше ест память. Плеер YouTube из «Смотреть вместе» после звонка закрывается совсем (раньше он оставался до перезапуска отдельным процессом WebView2 на 60–100 МБ и с таймером раз в полсекунды). Открытые чаты больше не копятся в памяти интерфейса вместе со всеми картинками — хранится только открытый и чат звонка; копия всех чатов для глобального поиска удаляется, когда поиск закрыт.
 - README такой же, как в основной ветке: сначала английский, ниже русский, новые скриншоты.
 - Android: звонок на телефоне не замолкал, когда трубку взяли на ПК (особенно если SafeDrop на телефоне был смахнут — тогда звонил «сторож», а ему никто не сообщал об ответе). Теперь и звонящий, получив ответ, и свой ПК, ответив или отклонив, говорят телефону «хватит звонить» через сервер — сторож замолкает без «пропущенного». Второй путь работает, даже если у звонящего старая версия.
 - Android: телефон сам открывал случайный чат. На ПК SafeDrop без выбранного чата показывает первый контакт, а на телефоне этот же автовыбор срабатывал при каждом обновлении контактов, и телефонный интерфейс открывал этот чат. На телефоне автовыбора больше нет: чат открывается только нажатием.
@@ -21,6 +21,54 @@
 
 ### Безопасность
 - Android: после звонка с заблокированного телефона SafeDrop оставался поверх экрана блокировки — можно было открыть любой чат и писать без разблокировки (в том числе нажав на уведомление о сообщении). Теперь поверх блокировки виден только звонок и полоска «Телефон заблокирован — Разблокировать» (отпечаток / код), а когда звонка нет, окно сразу уходит под блокировку.
+
+## [0.3.53] — 2026-12-22
+
+### Исправлено
+- «Микрофон заблокирован» теперь говорит, кто именно закрыл микрофон: какой переключатель выключен в настройках Windows («Доступ к микрофону», «Разрешить приложениям…», «Разрешить классическим приложениям…», запрет для самого SafeDrop) или запрет администратора. Если в Windows всё включено, окно подсказывает проверить антивирус. Рядом кнопка, которая открывает нужную страницу настроек, и ответ системы. Сам SafeDrop свой микрофон по-прежнему не запрещает.
+- Если участник вышел из звонка, его демонстрация закрывается у всех, а твоя демонстрация ему останавливается. Раньше так было не всегда: если он пропадал из сети или его отбой терялся, показ продолжал идти. Теперь показ, начатый в звонке, гаснет и сам, если звонка больше нет.
+- Кто вошёл в групповой звонок позже или вернулся после обрыва связи, сразу видит уже идущие демонстрации и камеры. Раньше их видели только те, кто был в звонке, когда показ начался.
+- После обрыва связи можно снова войти в групповой звонок. Раньше SafeDrop, не зная, что звонок ещё идёт, начинал новый, и все остальные отвечали «занято». Теперь участники звонка сообщают, что он идёт, и SafeDrop сам входит в него. Повторное соединение с участником, у которого пропадала связь, тоже стало надёжнее.
+- Название и аватарка группы доходят до всех участников. Новая группа теперь появляется у них сразу после создания, вместе с названием и аватаркой. Раньше она появлялась только с первым сообщением, а аватарка, поставленная при создании, терялась. Если участник был недоступен в момент изменения, SafeDrop пробует отправить ещё раз. Сообщение от участника со старым названием больше не возвращает группе прежнее имя.
+
+### Безопасность
+- Обновлена библиотека cookie (0.18.2 → 0.18.3), которую тянет Tauri: в старой версии было предупреждение об уязвимости. На работу SafeDrop это не влияло: зашифрованные cookie он не использует.
+- В сообщении «в группе идёт звонок» SafeDrop теперь учитывает только участников этой группы. Раньше участник мог вписать туда чужие адреса, и при входе в звонок SafeDrop позвонил бы и им.
+
+### English
+- **"Microphone blocked" now says what blocked it**: which Windows switch is off (microphone access, apps, desktop apps, or SafeDrop itself) or an administrator policy. If everything in Windows is on, it suggests checking the antivirus. A button opens the right Windows settings page.
+- **Screen sharing stops when a member leaves the call.** Before, if someone dropped off the network or their hang-up was lost, their screen share kept running. A share started in a call now also stops by itself when the call is over.
+- **Late joiners see running screen shares and cameras.** Before, only people who were in the call when the share started could see it. The same goes for someone who comes back after a dropped connection.
+- **You can get back into a group call after the connection drops.** Before, SafeDrop did not know the call was still going, started a new one, and everyone answered "busy". Now SafeDrop joins the running call by itself.
+- **Group name and picture reach every member.** A new group now shows up for members right after it is created, with its name and picture. Before, it appeared only with the first message, and a picture set at creation was lost. If a member was offline during a change, SafeDrop sends it again. A message from someone with the old name no longer brings the old name back.
+- Security: a "group call is running" message now counts only members of that group. Before, a member could list other addresses there, and SafeDrop would call them too on joining.
+- Security: the cookie library used by Tauri is updated to 0.18.3 (a vulnerability warning; SafeDrop was not affected).
+
+## [0.3.52] — 2026-12-20
+
+### Добавлено
+- SafeDrop обновляется сам, без вопроса, если вышло уже две новые версии или больше. Он ждёт, пока закончатся звонок, игра, передача файла или браузер и пока ты минуту ничего не трогаешь в окне. Выключить можно галочкой «Обновлять автоматически» в «Обновления и о программе». Если отстал на одну версию, всё как раньше: зелёная кнопка и вопрос.
+- Качество видео на фоне (480p, 720p, 1080p или как в файле) и число кадров в секунду (15, 24, 30, 60 или как в файле) можно выбрать в «Оформлении», рядом с выбором фона. Чем меньше, тем меньше памяти занимает SafeDrop.
+
+### Исправлено
+- Если обновление не установилось, SafeDrop запускается снова на прежней версии, а не остаётся закрытым.
+- SafeDrop занимает меньше памяти:
+  - закрытое окно браузера раньше просто пряталось и держало больше 100 МБ до выхода из SafeDrop. Теперь через минуту после закрытия оно выгружается. Если открыть его раньше, всё появится сразу, как и было;
+  - видео для фона больше 720p или с частотой выше 30 кадров один раз уменьшается до 720p и 30 кадров (или до того, что выбрано в «Оформлении»), и видеокарте не нужно держать кадры 4K. Сам файл не меняется, копия лежит в папке данных SafeDrop. Ролики длиннее трёх минут играют как есть;
+  - если окно на основном экране не в фокусе и мышка не над ним, видеофон встаёт на паузу, а через 20 секунд возвращается лишняя память. На втором экране видео продолжает играть;
+  - картинки в чате, до которых ещё далеко прокручивать, не занимают память. Когда к ним подходишь, они возвращаются сами;
+  - когда окно свёрнуто или спрятано в трей, видеофон выгружается, а лишняя память возвращается системе. Сообщения и звонки приходят как обычно.
+
+### English
+- **Less memory.**
+  - The built-in browser is unloaded a minute after you close it. It used to hold more than 100 MB until you quit SafeDrop.
+  - A large background video is converted once into a lighter copy, 720p and 30 frames by default. Your file does not change. Videos longer than three minutes play as they are.
+  - Chat pictures far from the part you are reading are not loaded until you scroll near them.
+  - When the window is minimized or in the tray, the background video is unloaded and spare memory goes back to Windows. Messages and calls still arrive.
+- **Background video quality.** Choose the quality (480p, 720p, 1080p or same as the file) and the frames per second (15, 24, 30, 60 or same as the file) in the appearance settings, next to the background. Lower values use less memory.
+- **The background video pauses** when SafeDrop is on the main screen, not in focus and the pointer is not over it. On a second screen it keeps playing.
+- **Automatic updates.** If you are two or more versions behind, SafeDrop updates without asking. It waits until a call, game, file transfer or browser session is over and you have not touched the window for a minute. You can turn this off with the **Update automatically** checkbox in the updates section of Settings.
+- Fixed: if an update fails to install, SafeDrop starts again on the old version instead of staying closed.
 
 ## [0.3.51] — 2026-12-18
 
