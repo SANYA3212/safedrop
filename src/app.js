@@ -1169,8 +1169,8 @@ $("#group-save").onclick = async () => {
       for (const r of rows.filter((x) => !x.on && x.was)) for (const ip of r.ips) await invoke("group_remove_member", { id, ip });
       if (newAvatar) await invoke("set_group_avatar", { id, avatar });
     } else {
-      const g = await invoke("create_group", { name, members: rows.filter((r) => r.on).map((r) => r.ip) });
-      if (avatar) await invoke("set_group_avatar", { id: g.id, avatar });
+      // аватарка — сразу в приглашении: участники получают группу целиком
+      await invoke("create_group", { name, members: rows.filter((r) => r.on).map((r) => r.ip), avatar });
     }
     groups = await invoke("get_groups"); normalizeGroups(); renderGroups(); renderConv(); renderPeerCard();
     $("#group-modal").classList.add("hidden"); toast("Группа сохранена");

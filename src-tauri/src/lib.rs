@@ -804,16 +804,18 @@ async fn create_group(
     state: tauri::State<'_, AppState>,
     name: String,
     members: Vec<String>,
+    avatar: Option<String>,
 ) -> Result<Group, String> {
     let name = name.trim().chars().take(40).collect::<String>();
     if name.is_empty() {
         return Err("empty name".into());
     }
+    let avatar = avatar.unwrap_or_default();
     let g = Group {
         id: uuid::Uuid::new_v4().to_string(),
         name,
         members: members.into_iter().collect::<std::collections::HashSet<_>>().into_iter().collect(),
-        avatar: String::new(),
+        avatar: if avatar.len() > 300_000 { String::new() } else { avatar },
         updated_at: chrono::Utc::now().timestamp_millis(),
     };
     {
@@ -822,8 +824,18 @@ async fn create_group(
     signal::persist_groups(&state).await;
     let gs: Vec<Group> = state.groups.lock().await.clone();
     let _ = app.emit("safedrop-groups", gs);
+    // Участники сразу получают приглашение (как при добавлении в группу), а
+    // название и аватарку — в том же кадре. Раньше группа появлялась у них
+    // только с первым сообщением, а аватарка до этого отбрасывалась.
+    let rejoins = g.members.iter().map(|m| state::GroupRejoin {
+        group_id: g.id.clone(),
+        member_ip: m.clone(),
+        joined_at: g.updated_at,
+        name: g.name.clone(),
+        members: g.members.clone(),
+    }).collect();
     signal::merge_group_sync(&app, state::GroupSyncState {
-        deleted: Vec::new(), departures: Vec::new(), rejoins: Vec::new(),
+        deleted: Vec::new(), departures: Vec::new(), rejoins,
         metas: vec![state::GroupMeta { id: g.id.clone(), name: g.name.clone(), avatar: g.avatar.clone(), updated_at: g.updated_at }],
     }, None).await;
     Ok(g)
