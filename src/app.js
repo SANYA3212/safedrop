@@ -2844,7 +2844,7 @@ async function micFailed(e) {
   if (name === "NotFoundError" || (name === "OverconstrainedError" && !e?.constraint)) return toast("Микрофон не найден: проверь, что он подключён и включён в настройках звука системы", true);
   if (name !== "NotAllowedError" && name !== "SecurityError") return toast("Микрофон: " + (e?.message || e), true);
   if (hostOs !== "windows") return showHelp("Микрофон заблокирован", micHelpLinux());
-  showHelp("Микрофон заблокирован", MIC_HELP, "<svg class='ic' viewBox='0 0 24 24'><path d='M20,11A8,8,0,0,0,5.64,6.64L4,8.29V4H8.29l1.59,1.59A10,10,0,0,1,22,13Z'/><path d='M4,13A8,8,0,0,0,18.36,17.36L20,15.71V20H15.71l-1.59-1.59A10,10,0,0,1,2,11Z'/></svg> Сбросить запрет (перезапуск)", async () => { toast("Перезапускаю для сброса…"); await invoke("fix_mic_blocked").catch((x) => toast("" + x, true)); });
+  showHelp("Микрофон заблокирован", await micBlockedHelp(e), "<svg class='ic' viewBox='0 0 24 24'><path d='M20,11A8,8,0,0,0,5.64,6.64L4,8.29V4H8.29l1.59,1.59A10,10,0,0,1,22,13Z'/><path d='M4,13A8,8,0,0,0,18.36,17.36L20,15.71V20H15.71l-1.59-1.59A10,10,0,0,1,2,11Z'/></svg> Сбросить запрет (перезапуск)", async () => { toast("Перезапускаю для сброса…"); await invoke("fix_mic_blocked").catch((x) => toast("" + x, true)); });
 }
 // getUserMedia с запасными вариантами: сохранённый deviceId может устареть (в WebKit
 // идентификаторы устройств меняются между запусками), а жёсткие пределы камеры —
@@ -2867,6 +2867,30 @@ const MIC_HELP = `<ol>
 <li>Если пишет «заблокирован»: открой кнопкой «Настройки Windows» страницу микрофона и включи доступ + доступ классическим приложениям. Закрой программы, занявшие микрофон (Discord, Zoom, OBS).</li>
 <li>Если раньше нажимал «Запретить» и запрет запомнился — жми красную кнопку ниже: приложение перезапустится и забудет старый запрет (контакты и настройки сохранятся).</li>
 </ol>`;
+// SafeDrop сам микрофон своему окну не запрещает: отказ пришёл от Windows или
+// антивируса. Смотрим настройки Windows и называем выключенный переключатель.
+const MIC_BLOCK_WHY = {
+  policy: "Микрофон запретил администратор этого компьютера (групповая политика). Так бывает на рабочих и учебных ПК: снять запрет может только администратор.",
+  device: "В Windows выключен «Доступ к микрофону» для всего компьютера. Параметры → Конфиденциальность и защита → Микрофон → включи верхний переключатель.",
+  user: "В Windows выключено «Разрешить приложениям доступ к микрофону». Параметры → Конфиденциальность и защита → Микрофон → включи этот переключатель.",
+  desktop: "В Windows выключено «Разрешить классическим приложениям доступ к микрофону». SafeDrop — классическое приложение, поэтому без этого переключателя микрофона не будет. Он внизу той же страницы.",
+  app: "Windows запомнила запрет именно для SafeDrop. На странице микрофона внизу, в списке классических приложений, включи SafeDrop или Microsoft Edge WebView2.",
+};
+async function micBlockedHelp(e) {
+  let found = null;
+  try { found = await invoke("mic_privacy"); } catch {}
+  const why = Array.isArray(found) ? found.map((k) => MIC_BLOCK_WHY[k]).filter(Boolean) : [];
+  const parts = why.length
+    ? why.map((s) => `<p>${esc(t(s))}</p>`)
+    : Array.isArray(found)
+      ? [`<p>${esc(t("Настройки Windows микрофон не запрещают. Скорее всего, его закрывает антивирус (защита микрофона и веб-камеры в Kaspersky, ESET, Avast и других): разреши там SafeDrop. Ещё проверь, не выключен ли микрофон кнопкой на гарнитуре или ноутбуке."))}</p>`,
+         `<p>${esc(t("Если раньше в SafeDrop нажимали «Запретить», красная кнопка ниже сбросит этот запрет."))}</p>`]
+      : [MIC_HELP];
+  parts.push(`<p><button id="mic-open-win" type="button">${esc(t("Открыть настройки микрофона Windows"))}</button></p>`);
+  if (e?.message) parts.push(`<p class="muted">${esc(t("Ответ системы:"))} ${esc(e.message)}</p>`);
+  setTimeout(() => { const b = $("#mic-open-win"); if (b) b.onclick = () => invoke("open_mic_settings").catch((x) => toast("" + x, true)); });
+  return parts.join("");
+}
 async function initDevices() {
   setMicState("…");
   try { const tmp = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null); tmp?.getTracks().forEach((t) => t.stop()); } catch {}
@@ -3719,6 +3743,7 @@ setInterval(sweepRinging, 2000);
 function dropGroupMember(ip) {
   try { gpc[ip]?.pc.close(); } catch {}
   delete gpc[ip]; dropRemoteVoice(ip);
+  void closeScreensForPeer(ip); // ушёл из звонка — и его показ, и наш показ ему закрываются
   if (!groupCall) return;
   groupCall.members = groupCall.members.filter((m) => m !== ip);
   groupCall.heard?.delete(ip);
@@ -4859,6 +4884,7 @@ function ensureGPC(peerIp) {
     const who = p ? dispName(p) : peerIp;
     if (c.connectionState === "connected") toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M3,9v6h4l5,5V4L7,9Z'/><path d='M16.5,12a4.5,4.5,0,0,0-2.5-4v8A4.5,4.5,0,0,0,16.5,12Z'/><path d='M14,3.23v2.06a7,7,0,0,1,0,13.42v2.06a9,9,0,0,0,0-17.54Z'/></svg> ${esc(who)} в звонке`);
     if (c.connectionState === "failed") toast(`${esc(who)}: нет прямого соединения`, true);
+    if (c.connectionState === "connected") void shareWithJoiner(peerIp); // вошёл позже или вернулся — пусть видит показ
     renderCallPanel(); renderCallStage(); scheduleGroupCallState();
   };
   const audioStream = micTrackStream();
@@ -4890,7 +4916,11 @@ function resendOffer(ip, call) {
   const g = gpc[ip];
   if (!g?.sentOffer || g.pc.remoteDescription) return;
   g.offeredAt = Date.now();
-  invoke("sig_send", { peerIp: ip, payload: meshOfferPayload(call, call.roster || call.members, g.sentOffer, true) }).catch(() => {});
+  // Кандидаты к первому предложению могли уйти, пока у собеседника не было связи,
+  // и потеряться. В текущем описании они уже собраны внутри — шлём его.
+  const ld = g.pc.localDescription;
+  const sdp = ld?.type === "offer" && ld.sdp ? JSON.stringify({ type: ld.type, sdp: ld.sdp }) : g.sentOffer;
+  invoke("sig_send", { peerIp: ip, payload: meshOfferPayload(call, call.roster || call.members, sdp, true) }).catch(() => {});
 }
 async function startGroupCall(g) {
   if (!g?.members?.length) return toast("В группе нет участников", true);
@@ -4991,8 +5021,12 @@ function sendGroupCallState(call, active) {
   const targets = new Set((g?.members || call.members).map(groupPeerIp));
   for (const ip of [myIp, ...myIps]) targets.delete(ip);
   if (active) for (const ip of inCall) targets.delete(ip); // они и так в звонке
-  const payload = { kind: "group-call-state", from: myNick(), group: call.id, session: call.session || "", name: call.name || "", initiator: call.initiator || "", members: [myIp, ...inCall].filter(Boolean).slice(0, 64), active };
+  const payload = groupCallStatePayload(call, active);
   for (const ip of targets) invoke("sig_send", { peerIp: ip, payload }).catch(() => {});
+}
+function groupCallStatePayload(call, active) {
+  const inCall = Object.keys(gpc).filter((ip) => groupMemberState(ip) === "in");
+  return { kind: "group-call-state", from: myNick(), group: call.id, session: call.session || "", name: call.name || "", initiator: call.initiator || "", members: [myIp, ...inCall].filter(Boolean).slice(0, 64), active };
 }
 // после перемен — через полсекунды, и раз в 15 секунд, пока звонок идёт
 function scheduleGroupCallState() {
@@ -5029,7 +5063,10 @@ function onGroupCallState(v) {
   const gid = v?.group, ip = v?.ip;
   if (!gid || !ip || !groups.some((g) => g.id === gid)) return;
   if (groupCall && groupCall.id === gid) { // мы сами в этом звонке
-    if (!sameGroupCall(groupCall, { id: gid, session: v.session || "" })) return;
+    if (!sameGroupCall(groupCall, { id: gid, session: v.session || "" })) {
+      if (v.active && emptyCallLosesTo(groupCall, v)) moveToLiveCall(gid, ip, v);
+      return;
+    }
     if (v.active) healMeshPeer(ip, groupCall);
     else if (!gpc[ip]) dropGroupMember(ip); // вышел, а связаться с ним так и не успели
     return;
@@ -5052,6 +5089,26 @@ function onGroupCallState(v) {
     playNotifySound(); pingHidden();
   }
   renderGroups(); renderConv();
+}
+// Мы позвонили в группу заново (после обрыва связи не знали, что звонок идёт), а в
+// ней уже говорят. Пока к нам никто не подключился, переходим в тот звонок.
+// Два пустых звонка сразу: уступает тот, у кого номер сессии больше.
+function emptyCallLosesTo(call, v) {
+  if (Object.values(gpc).some((x) => x.pc?.remoteDescription) || call.heard?.size) return false;
+  const theirs = Array.isArray(v.members) ? v.members.length : 0;
+  return theirs >= 2 || String(v.session || "") < String(call.session || "");
+}
+function moveToLiveCall(gid, ip, v) {
+  const live = new Set([ip, ...(Array.isArray(v.members) ? v.members.filter((m) => typeof m === "string").map(groupPeerIp) : [])]);
+  // кому наш новый звонок ещё звонит — отбой, они позовутся из идущего звонка
+  for (const x of Object.keys(gpc)) {
+    if (!live.has(x)) invoke("sig_send", { peerIp: x, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
+  }
+  activeCallStartedAt = activeCallAnsweredAt = 0; // наш пустой звонок в историю не пишем
+  endGroupCall(true);
+  groupCallLive[gid] = { notified: true, since: Date.now(), session: v.session || "", name: v.name || "", initiator: v.initiator || "", by: { [ip]: { members: [...live], at: Date.now() } } };
+  toast("В группе уже идёт звонок — входим в него");
+  void joinLiveGroupCall(gid);
 }
 async function joinLiveGroupCall(gid) {
   if (pendingOffer?.group?.id === gid) {
@@ -5367,13 +5424,22 @@ async function startShareStream(stream, label, withAudio, kind = "screen", audio
     return toast("Звонок завершился, демонстрация не запущена", true);
   }
   const shareId = "sh-" + Date.now().toString(36);
-  myShares[shareId] = { stream, pcs: {}, pcsAt: {}, label, targets, callId, kind, audioMode };
+  myShares[shareId] = { stream, pcs: {}, pcsAt: {}, label, targets, callId, kind, audioMode, withAudio };
   stream.getVideoTracks()[0]?.addEventListener("ended", () => stopShare(shareId));
-  for (const ip of targets) {
+  for (const ip of targets) await offerShareTo(shareId, ip);
+  // плитка «мой экран» — рядом с людьми в звонке, а не только во вкладке «Экраны»
+  updateScreenBtn(); updateCameraBtn(); renderStages(); renderCallStage(); updateBusy();
+  toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M14,10V22H4a2,2,0,0,1-2-2V10Z'/><path d='M22,10V20a2,2,0,0,1-2,2H16V10Z'/><path d='M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z'/></svg> ${kind === "camera" ? "Камера включена" : "Показываешь экран"} (${targets.length})${withAudio ? " со звуком" : ""}`);
+}
+// показ одному зрителю: своё соединение и своё предложение
+async function offerShareTo(shareId, ip) {
+  const share = myShares[shareId]; if (!share) return;
+  const { stream, label, withAudio, callId } = share;
+  {
     try {
       const c = new RTCPeerConnection(rtcConfig(ip));
-      myShares[shareId].pcs[ip] = c;
-      myShares[shareId].pcsAt[ip] = Date.now();
+      share.pcs[ip] = c;
+      share.pcsAt[ip] = Date.now();
       const senders = [];
       stream.getTracks().forEach((t) => { try { senders.push(c.addTrack(t, stream)); } catch {} });
       // режем битрейт под качество (на ретрансляции Radmin высокое может висеть)
@@ -5397,9 +5463,22 @@ async function startShareStream(stream, label, withAudio, kind = "screen", audio
       await invoke("sig_send", { peerIp: ip, payload: { kind: "screen-offer", from: myNick(), sdp: JSON.stringify(offer), share_id: shareId, label, with_audio: withAudio, call_id: callId } });
     } catch (e) { toast(`${ip}: ${e}`, true); }
   }
-  // плитка «мой экран» — рядом с людьми в звонке, а не только во вкладке «Экраны»
-  updateScreenBtn(); updateCameraBtn(); renderStages(); renderCallStage(); updateBusy();
-  toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M14,10V22H4a2,2,0,0,1-2-2V10Z'/><path d='M22,10V20a2,2,0,0,1-2,2H16V10Z'/><path d='M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z'/></svg> ${kind === "camera" ? "Камера включена" : "Показываешь экран"} (${targets.length})${withAudio ? " со звуком" : ""}`);
+}
+// Участник вошёл в звонок позже или вернулся после обрыва — шлём ему идущие показы этого звонка.
+async function shareWithJoiner(ip) {
+  const callId = screenCallId();
+  if (!callId || !ip) return;
+  let sent = false;
+  for (const [id, share] of Object.entries(myShares)) {
+    if (share.callId !== callId) continue;
+    const old = share.pcs[ip];
+    if (old && !["failed", "closed", "disconnected"].includes(old.connectionState)) continue;
+    if (old) { try { old.close(); } catch {} delete share.pcs[ip]; delete share.pcsAt[ip]; }
+    if (!(share.targets || []).includes(ip)) share.targets = [...(share.targets || []), ip];
+    await offerShareTo(id, ip);
+    sent = true;
+  }
+  if (sent) { renderStages(); renderCallStage(); updateBusy(); }
 }
 function updateScreenBtn() {
   syncCallScreenControls();
@@ -5445,10 +5524,15 @@ $("#btn-share-dbg").onclick = () => {
   showHelp("Диагностика экранов", `<div class="muted left">${lines.map((l) => esc(l)).join("<br>")}<br><br>Если плитки висят — пришли скрин этого окна.</div>`);
 };
 async function acceptScreenView({ ip, sdp, share_id, label, call_id }) {
-  if (views[share_id]) return;
+  const had = views[share_id];
+  if (had) {
+    // тот же показ заново от того же человека (связь пропадала) — старый просмотр меняем на новый
+    if (had.ip !== ip || had.offerSdp === sdp) return;
+    closeView(share_id, true);
+  }
   const c = new RTCPeerConnection(rtcConfig(ip));
   const stream = new MediaStream();
-  views[share_id] = { pc: c, ip, label: label || `Экран • ${ip}`, callId: call_id || "", stream, volume: 100, muted: false, inbuf: takeEarlyIce("s:" + share_id), createdAt: Date.now(), firstTrackAt: 0 };
+  views[share_id] = { pc: c, ip, offerSdp: sdp, label: label || `Экран • ${ip}`, callId: call_id || "", stream, volume: 100, muted: false, inbuf: takeEarlyIce("s:" + share_id), createdAt: Date.now(), firstTrackAt: 0 };
   c.ontrack = (e) => {
     try { stream.addTrack(e.track); } catch {}
     if (e.track.kind === "audio") {
@@ -7553,12 +7637,8 @@ try {
     toast(`<span style="color:#666">●</span> ${ip} отключился`);
     if (currentCall === ip) { playCallLeaveSound(); hangup(); }
     if (gpc[ip]) {
-      try { gpc[ip].pc.close(); } catch {}
-      delete gpc[ip]; dropRemoteVoice(ip);
-      if (groupCall) {
-        groupCall.members = groupCall.members.filter((m) => m !== ip);
-        playCallLeaveSound();
-      }
+      dropGroupMember(ip); // закрывает и показы с ним
+      if (groupCall) playCallLeaveSound();
       renderCallPanel(); renderCallStage();
       if (groupCall && !Object.keys(gpc).length) endGroupCall(true);
     }
@@ -7628,6 +7708,12 @@ try {
         return;
       }
       if (waiting && pendingOffer.ip === ip && sameGroupCall(waiting, group)) return;
+      // Участник группы звонит в неё заново, не зная, что звонок уже идёт (у него
+      // пропадала связь). Не «занято», а рассказываем ему о звонке — он войдёт в него.
+      if (groupCall && groupCall.id === group.id && !group.mesh && groupHasMember(group.id, ip)) {
+        invoke("sig_send", { peerIp: ip, payload: groupCallStatePayload(groupCall, true) }).catch(() => {});
+        return;
+      }
       if (currentCall || groupCall || pendingOffer || callSetupPeer) {
         missedWhileBusy(ip, from, group);
         // занят: busy — на другом своём устройстве звонок пусть звонит дальше
@@ -7701,10 +7787,10 @@ try {
       void closePendingOffer("missed", false);
       return;
     }
-    if (groupCall && ip && groupCall.members.includes(ip)) {
+    // участника могли уже убрать из списка (связь пропадала), а соединение или показ с ним остались
+    if (groupCall && ip && (groupCall.members.includes(ip) || gpc[ip])) {
       const g = gpc[ip], joined = !!g?.pc.remoteDescription || groupCall.heard?.has(ip);
       const late = g?.ringAt && Date.now() - g.ringAt >= RING_FOR - 5000;
-      void closeScreensForPeer(ip);
       dropGroupMember(ip);
       playCallLeaveSound();
       toast(`${callName(ip)} ${t(joined ? "больше не в звонке" : late ? "не отвечает" : "не взял трубку")}`);
@@ -9370,7 +9456,17 @@ function sweepStale() {
     for (const id of Object.keys(stageTiles)) if (!liveIds.has(id)) delete stageTiles[id];
     toast(`Убрано зависших плиток: ${orphans}`);
   }
+  const inSomeCall = !!(groupCall || currentCall || callSetupPeer || pendingOffer);
   for (const [sid, v] of Object.entries(views)) {
+    // показ из звонка, а звонка у нас уже нет (отбой потерялся) — через 10 с закрываем и просим не слать
+    if (v.callId && !inSomeCall) {
+      v.noCallAt ||= now;
+      if (now - v.noCallAt > 10000) {
+        invoke("sig_send", { peerIp: v.ip, payload: { kind: "screen-stop", from: myNick(), share_id: sid, request: true } }).catch(() => {});
+        closeView(sid, true);
+        continue;
+      }
+    } else v.noCallAt = 0;
     const st = v.pc?.connectionState;
     if (st === "failed" || st === "closed") {
       closeView(sid);
@@ -9422,7 +9518,10 @@ function sweepStale() {
       toast("<svg class='ic' viewBox='0 0 24 24'><path d='M14,10V22H4a2,2,0,0,1-2-2V10Z'/><path d='M22,10V20a2,2,0,0,1-2,2H16V10Z'/><path d='M22,4V8H2V4A2,2,0,0,1,4,2H20A2,2,0,0,1,22,4Z'/></svg> Сигнал потерян — показ закрыт", true);
     }
   }
+  const callNow = screenCallId();
   for (const [sid, s] of Object.entries(myShares)) {
+    // показ был для звонка, а звонок закончился или он уже другой — показ гасим
+    if (s.callId && s.callId !== callNow) { stopShare(sid); continue; }
     // свой источник умер (закрыли окно/экран мимо кнопки) — гасим показ
     try {
       const vt = s.stream ? s.stream.getVideoTracks() : [];

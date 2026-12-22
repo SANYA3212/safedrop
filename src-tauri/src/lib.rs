@@ -8,6 +8,7 @@ mod ghupdate;
 mod linuxaudio;
 mod ident;
 mod memory;
+mod micperm;
 #[cfg(target_os = "android")]
 mod mobile;
 mod peers_cmd;
@@ -3331,7 +3332,7 @@ pub fn run() {
             send_file, send_update, apply_update, open_url, open_notif_settings, get_transfers, clear_transfers, cancel_transfer, respond_file_offer, test_notify, open_loaddrop, move_loaddrop, get_loaddrop,
             pick_files, pick_image, pick_bg_media, pick_folder, pick_audio, read_image_dataurl,
             clear_peers, scan_debug, factory_reset, open_firewall, set_ctx_menu, refresh_ctx_menu, get_pending_send,
-            fix_mic_blocked, take_mic_reset_flag, clear_cache, open_mic_settings,
+            fix_mic_blocked, take_mic_reset_flag, clear_cache, open_mic_settings, micperm::mic_privacy,
             win_min, win_max_toggle, win_hide, win_quit, win_drag, flash_window, get_build_info, linux_audio_status, linux_audio_install, rtc_debug_on, rtc_debug, own_installer, get_key_info, trust_new_key, forget_key, win11_menu_status, win11_menu_set, fullscreen_app_running, memory::ui_memory, memory::light_bg_video, activity::get_activity, ghupdate::check_github_update, ghupdate::update_busy, ghupdate::download_github_update,
             server_status, server_configure, server_trust_key, server_ice,
             pair_start, pair_cancel, pair_join,
