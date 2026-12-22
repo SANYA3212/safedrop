@@ -6,6 +6,8 @@
 
 ## [Не выпущено]
 
+## [0.3.53] — 2026-12-22
+
 ### Исправлено
 - «Микрофон заблокирован» теперь говорит, кто именно закрыл микрофон: какой переключатель выключен в настройках Windows («Доступ к микрофону», «Разрешить приложениям…», «Разрешить классическим приложениям…», запрет для самого SafeDrop) или запрет администратора. Если в Windows всё включено, окно подсказывает проверить антивирус. Рядом кнопка, которая открывает нужную страницу настроек, и ответ системы. Сам SafeDrop свой микрофон по-прежнему не запрещает.
 - Если участник вышел из звонка, его демонстрация закрывается у всех, а твоя демонстрация ему останавливается. Раньше так было не всегда: если он пропадал из сети или его отбой терялся, показ продолжал идти. Теперь показ, начатый в звонке, гаснет и сам, если звонка больше нет.
@@ -16,6 +18,15 @@
 ### Безопасность
 - Обновлена библиотека cookie (0.18.2 → 0.18.3), которую тянет Tauri: в старой версии было предупреждение об уязвимости. На работу SafeDrop это не влияло: зашифрованные cookie он не использует.
 - В сообщении «в группе идёт звонок» SafeDrop теперь учитывает только участников этой группы. Раньше участник мог вписать туда чужие адреса, и при входе в звонок SafeDrop позвонил бы и им.
+
+### English
+- **"Microphone blocked" now says what blocked it**: which Windows switch is off (microphone access, apps, desktop apps, or SafeDrop itself) or an administrator policy. If everything in Windows is on, it suggests checking the antivirus. A button opens the right Windows settings page.
+- **Screen sharing stops when a member leaves the call.** Before, if someone dropped off the network or their hang-up was lost, their screen share kept running. A share started in a call now also stops by itself when the call is over.
+- **Late joiners see running screen shares and cameras.** Before, only people who were in the call when the share started could see it. The same goes for someone who comes back after a dropped connection.
+- **You can get back into a group call after the connection drops.** Before, SafeDrop did not know the call was still going, started a new one, and everyone answered "busy". Now SafeDrop joins the running call by itself.
+- **Group name and picture reach every member.** A new group now shows up for members right after it is created, with its name and picture. Before, it appeared only with the first message, and a picture set at creation was lost. If a member was offline during a change, SafeDrop sends it again. A message from someone with the old name no longer brings the old name back.
+- Security: a "group call is running" message now counts only members of that group. Before, a member could list other addresses there, and SafeDrop would call them too on joining.
+- Security: the cookie library used by Tauri is updated to 0.18.3 (a vulnerability warning; SafeDrop was not affected).
 
 ## [0.3.52] — 2026-12-20
 
