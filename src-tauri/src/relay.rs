@@ -383,7 +383,13 @@ async fn ring_declined(app: &AppHandle, from: &str) {
 
 /// Звонок с контактом идёт с устройством, с которого пришёл текущий кадр.
 pub fn pin_call(addr: &str) {
-    let (Some(id), Some(dev)) = (id_of(addr), from_dev()) else { return };
+    let Some(id) = id_of(addr) else { return };
+    let Some(dev) = from_dev() else {
+        // пришёл напрямую, устройство неизвестно: прежнее закрепление (телефон)
+        // увело бы ответ не туда — кадры пойдут всем устройствам
+        lock().call_pins.remove(id);
+        return;
+    };
     lock().call_pins.insert(id.to_string(), (dev, Instant::now()));
 }
 

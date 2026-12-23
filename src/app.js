@@ -4856,8 +4856,11 @@ function groupCallHasPeer(group, ip) {
 function sdpSessionKey(sdpJson) {
   let sdp = "";
   try { sdp = JSON.parse(sdpJson)?.sdp || ""; } catch {}
-  const m = /^o=\S+ (\d+) /m.exec(sdp);
-  return (m ? m[1] : "").padStart(24, "0") + sdp.length;
+  return sdpSessionId(sdpJson).padStart(24, "0") + sdp.length;
+}
+// одинаков у предложения и его повтора: в повторе только прибавились кандидаты
+function sdpSessionId(sdpJson) {
+  try { return /^o=\S+ (\d+) /m.exec(JSON.parse(sdpJson)?.sdp || "")?.[1] || ""; } catch { return ""; }
 }
 function queueMeshOffer(ip, sdp, group) {
   if (sdp.length > 64 * 1024 || group.id.length > 128) return;
@@ -4884,7 +4887,7 @@ function ensureGPC(peerIp) {
     const who = p ? dispName(p) : peerIp;
     if (c.connectionState === "connected") toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M3,9v6h4l5,5V4L7,9Z'/><path d='M16.5,12a4.5,4.5,0,0,0-2.5-4v8A4.5,4.5,0,0,0,16.5,12Z'/><path d='M14,3.23v2.06a7,7,0,0,1,0,13.42v2.06a9,9,0,0,0,0-17.54Z'/></svg> ${esc(who)} в звонке`);
     if (c.connectionState === "failed") toast(`${esc(who)}: нет прямого соединения`, true);
-    if (c.connectionState === "connected") void shareWithJoiner(peerIp); // вошёл позже или вернулся — пусть видит показ
+    if (c.connectionState === "connected") { const back = !!gpc[peerIp].back; gpc[peerIp].back = false; void shareWithJoiner(peerIp, back); } // вошёл позже или вернулся — пусть видит показ
     renderCallPanel(); renderCallStage(); scheduleGroupCallState();
   };
   const audioStream = micTrackStream();
@@ -4912,14 +4915,16 @@ async function offerTo(peerIp, group, roster, mesh = false) {
   await invoke("sig_send", { peerIp, payload: meshOfferPayload(group, roster, sdp, mesh) });
 }
 // своё предложение ещё ждёт ответа — переслать его же (могло потеряться)
-function resendOffer(ip, call) {
+function resendOffer(ip, call, exact = false) {
   const g = gpc[ip];
   if (!g?.sentOffer || g.pc.remoteDescription) return;
   g.offeredAt = Date.now();
   // Кандидаты к первому предложению могли уйти, пока у собеседника не было связи,
   // и потеряться. В текущем описании они уже собраны внутри — шлём его.
   const ld = g.pc.localDescription;
-  const sdp = ld?.type === "offer" && ld.sdp ? JSON.stringify({ type: ld.type, sdp: ld.sdp }) : g.sentOffer;
+  // exact — встречное предложение: первое, скорее всего, дошло, и версии до 0.3.54
+  // узнают повтор только по точному совпадению.
+  const sdp = !exact && ld?.type === "offer" && ld.sdp ? JSON.stringify({ type: ld.type, sdp: ld.sdp }) : g.sentOffer;
   invoke("sig_send", { peerIp: ip, payload: meshOfferPayload(call, call.roster || call.members, sdp, true) }).catch(() => {});
 }
 async function startGroupCall(g) {
@@ -4972,6 +4977,7 @@ async function acceptMeshOffer(ip, sdp) {
   await flushGin(ip);
   const ans = localDesc(await c.createAnswer());
   await c.setLocalDescription(ans);
+  if (gpc[ip]?.pc === c) gpc[ip].answerSdp = JSON.stringify(ans);
   await invoke("sig_send", { peerIp: ip, payload: { kind: "call-answer", from: myNick(), sdp: JSON.stringify(ans) } });
 }
 function groupHasMember(gid, ip) {
@@ -4982,10 +4988,21 @@ async function connectMeshPeer(ip, sdp, call) {
   if (gpc[ip]?.offerSdp === sdp) return; // то же предложение пришло второй раз (TCP, потом QUIC)
   if (!groupCallHasPeer(call, ip) && !groupHasMember(call.id, ip) && !call.heard?.has(ip)) return;
   const cur = gpc[ip];
+  // Повтор предложения, на которое мы уже отвечаем: соединение то же. Новое здесь
+  // разошлось бы с первым ответом, и разговор застревал на «подключается…».
+  const id = sdpSessionId(sdp);
+  if (id && cur?.offerSdp && sdpSessionId(cur.offerSdp) === id && !["failed", "closed"].includes(cur.pc.connectionState)) {
+    if (cur.answerSdp && cur.pc.connectionState !== "connected") invoke("sig_send", { peerIp: ip, payload: { kind: "call-answer", from: myNick(), sdp: cur.answerSdp } }).catch(() => {});
+    return;
+  }
+  // Его встречное предложение опоздало: наше он уже принял, и соединение есть.
+  // Приняв и это, мы бы его разорвали. Если он и правда вошёл заново, то повторит.
+  if (cur?.sentOffer && cur.pc.remoteDescription && Date.now() - cur.offeredAt < 5000 && sdpSessionKey(cur.sentOffer) < sdpSessionKey(sdp)
+    && !["failed", "closed"].includes(cur.pc.connectionState)) return;
   if (cur?.pc && !cur.pc.remoteDescription) {
     // Встречные предложения (оба позвали друг друга): уступает тот, у кого номер
     // сессии больше. Победитель пересылает своё — проигравший примет его.
-    if (cur.sentOffer && sdpSessionKey(cur.sentOffer) < sdpSessionKey(sdp)) { resendOffer(ip, call); return; }
+    if (cur.sentOffer && sdpSessionKey(cur.sentOffer) < sdpSessionKey(sdp)) { resendOffer(ip, call, true); return; }
     try { cur.pc.close(); } catch {}
     delete gpc[ip]; dropRemoteVoice(ip);
   } else if (cur?.pc) {
@@ -4995,20 +5012,27 @@ async function connectMeshPeer(ip, sdp, call) {
     delete gpc[ip]; dropRemoteVoice(ip);
   }
   if (gpc[ip]) return;
+  call.left?.delete(ip);
   if (!call.members.includes(ip)) call.members.push(ip);
+  // соединение новое (вернулся или перешёл на другое устройство): показ ему — заново
+  if (cur?.pc?.remoteDescription) { ensureGPC(ip); gpc[ip].back = true; }
   try { await acceptMeshOffer(ip, sdp); }
   catch (err) { if (groupCall === call) toast(`${ip}: ${err}`, true); }
 }
 // ---------- идущий групповой звонок: видно всей группе, можно войти и вернуться ----------
 // gid -> { session, name, initiator, by: { ip отправителя: { members, at } } }
 const GROUP_LIVE_TTL = 45000;
+// Звонок принят на другом своём устройстве: участники нам о нём не напоминают
+// (для них мы уже в звонке), поэтому запись о нём не гаснет через 45 секунд.
+const GROUP_LIVE_HOLD = 3 * 3600 * 1000;
+const OWN_DEV = "own"; // в `by` — сведения от другого своего устройства
 function liveGroupCall(gid) {
   const e = groupCallLive[gid]; if (!e) return null;
   const now = Date.now();
   const members = new Set();
   for (const [ip, r] of Object.entries(e.by)) {
-    if (now - r.at > GROUP_LIVE_TTL) { delete e.by[ip]; continue; }
-    members.add(groupPeerIp(ip));
+    if (now - r.at > GROUP_LIVE_TTL && now > (e.hold || 0)) { delete e.by[ip]; continue; }
+    if (ip !== OWN_DEV) members.add(groupPeerIp(ip));
     for (const m of r.members) members.add(groupPeerIp(m));
   }
   for (const ip of [myIp, ...myIps]) members.delete(ip);
@@ -5023,6 +5047,33 @@ function sendGroupCallState(call, active) {
   if (active) for (const ip of inCall) targets.delete(ip); // они и так в звонке
   const payload = groupCallStatePayload(call, active);
   for (const ip of targets) invoke("sig_send", { peerIp: ip, payload }).catch(() => {});
+  sendOwnGroupCall(call, active);
+}
+// Другим своим устройствам: в каком звонке это устройство (там появится
+// «Присоединиться»). takeover — звонок перешёл сюда, остальные из него выходят.
+function sendOwnGroupCall(call, active, takeover = false) {
+  const members = Object.keys(gpc).filter((ip) => groupMemberState(ip) === "in").map((ip) => memberAliases(ip).find((a) => a.startsWith("sd-")) || ip);
+  invoke("own_group_call", { state: { group: call.id, session: call.session || "", name: call.name || "", initiator: call.initiator || "", starter: call.starter || "", members: members.slice(0, 64), active, takeover } }).catch(() => {});
+}
+function onOwnGroupCall(v) {
+  const gid = v?.group;
+  if (!gid || !groups.some((g) => g.id === gid)) return;
+  if (groupCall && groupCall.id === gid) {
+    if (!v.active || !v.takeover || !sameGroupCall(groupCall, { id: gid, session: v.session || "" })) return;
+    endGroupCall(true);
+    toast("Звонок продолжается на другом устройстве");
+  }
+  let e = groupCallLive[gid];
+  if (v.active) {
+    if (!e || (v.session && e.session && e.session !== v.session)) e = groupCallLive[gid] = { since: Date.now(), session: v.session || "", name: v.name || "", initiator: v.initiator || "", by: {} };
+    e.notified = true; // о своём же звонке не уведомляем
+    if (v.starter) e.starter = v.starter;
+    e.by[OWN_DEV] = { members: groupCallMembersOf(gid, v), at: Date.now() };
+  } else if (e) {
+    delete e.by[OWN_DEV];
+    e.hold = 0; // то устройство вышло: дальше о звонке сообщают участники
+  }
+  renderGroups(); renderConv();
 }
 function groupCallStatePayload(call, active) {
   const inCall = Object.keys(gpc).filter((ip) => groupMemberState(ip) === "in");
@@ -5036,7 +5087,20 @@ function scheduleGroupCallState() {
     if (groupCall) sendGroupCallState(groupCall, true);
   }, 500);
 }
+// Отбой мог потеряться: соединение с участником пропало, и сам он больше не
+// сообщает «я в звонке» — значит, вышел. Вернётся — его предложение примем.
+function dropSilentPeers() {
+  const now = Date.now();
+  for (const [ip, at] of groupCall.heard || []) if (now - at > GROUP_LIVE_TTL) groupCall.heard.delete(ip);
+  for (const [ip, g] of Object.entries(gpc)) {
+    if (!["failed", "closed"].includes(g.pc?.connectionState)) { g.lostAt = 0; continue; }
+    g.lostAt ||= now;
+    if (now - g.lostAt >= 25000 && !groupCall.heard?.has(ip)) { dropGroupMember(ip); toast(`${callName(ip)} ${t("больше не в звонке")}`); }
+  }
+  if (!Object.keys(gpc).length && groupCall.members.length === 0) endGroupCall(true);
+}
 setInterval(() => {
+  if (groupCall) dropSilentPeers();
   if (groupCall) sendGroupCallState(groupCall, true);
   // устаревшие звонки гаснут в списке групп и в шапке
   if (Object.keys(groupCallLive).length) { for (const gid of Object.keys(groupCallLive)) liveGroupCall(gid); renderGroups(); renderConv(); }
@@ -5045,7 +5109,7 @@ setInterval(() => {
 // потерялся, устарел или он узнал нас не по тому адресу. Соединяемся сами.
 function healMeshPeer(ip, call) {
   if (groupCall !== call || !ip || isMyAddr(ip)) return;
-  (call.heard ||= new Set()).add(ip);
+  (call.heard ||= new Map()).set(ip, Date.now());
   if (!call.members.includes(ip)) call.members.push(ip);
   const cur = gpc[ip];
   const st = cur?.pc?.connectionState;
@@ -5067,6 +5131,8 @@ function onGroupCallState(v) {
       if (v.active && emptyCallLosesTo(groupCall, v)) moveToLiveCall(gid, ip, v);
       return;
     }
+    // left — уже сказал «вышел», а его отбой ещё в пути (см. endGroupCall)
+    if (v.active) groupCall.left?.delete(ip); else (groupCall.left ||= new Set()).add(ip);
     if (v.active) healMeshPeer(ip, groupCall);
     else if (!gpc[ip]) dropGroupMember(ip); // вышел, а связаться с ним так и не успели
     return;
@@ -5131,9 +5197,12 @@ async function joinLiveGroupCall(gid) {
   const g = groups.find((x) => x.id === gid);
   const roster = [...new Set([...live.members, myIp].filter(Boolean))];
   const call = groupCall = { id: gid, name: g?.name || live.name || "Группа", members: live.members.slice(), initiator: live.initiator || live.members[0], starter: live.starter || starterName(live.initiator), session: live.session || "", roster, aliases: rosterAliases(roster) };
+  call.takeover = true; // если звонок шёл на другом своём устройстве — он переходит сюда
   showGroupUI();
   toast("Входим в звонок…");
-  await Promise.all(live.members.map(async (ip) => {
+  // кто ещё был в приглашении: в звонке они или нет, неизвестно; кто не в нём, промолчит
+  const ask = (live.ask || []).filter((ip) => !live.members.includes(ip) && !isMyAddr(ip) && groupHasMember(gid, ip));
+  await Promise.all([...live.members, ...ask].map(async (ip) => {
     try { await offerTo(ip, call, roster, true); } catch (e) { if (groupCall === call) toast(`${ip}: ${e}`, true); }
   }));
   // никто не ответил — звонок, видимо, уже закончился
@@ -5193,7 +5262,7 @@ async function joinGroupCall(invitation) {
 function endGroupCall(silent) {
   const endedGroup = groupCall;
   if (endedGroup) {
-    const stayed = Object.keys(gpc).filter((ip) => groupMemberState(ip) === "in");
+    const stayed = Object.keys(gpc).filter((ip) => groupMemberState(ip) === "in" && !endedGroup.left?.has(ip));
     sendGroupCallState(endedGroup, false);
     // остальные ещё говорят — в звонок можно вернуться кнопкой «Войти в звонок»
     if (stayed.length) {
@@ -5469,14 +5538,14 @@ async function offerShareTo(shareId, ip) {
   }
 }
 // Участник вошёл в звонок позже или вернулся после обрыва — шлём ему идущие показы этого звонка.
-async function shareWithJoiner(ip) {
+async function shareWithJoiner(ip, again = false) {
   const callId = screenCallId();
   if (!callId || !ip) return;
   let sent = false;
   for (const [id, share] of Object.entries(myShares)) {
     if (share.callId !== callId) continue;
     const old = share.pcs[ip];
-    if (old && !["failed", "closed", "disconnected"].includes(old.connectionState)) continue;
+    if (old && !again && !["failed", "closed", "disconnected"].includes(old.connectionState)) continue;
     if (old) { try { old.close(); } catch {} delete share.pcs[ip]; delete share.pcsAt[ip]; }
     if (!(share.targets || []).includes(ip)) share.targets = [...(share.targets || []), ip];
     await offerShareTo(id, ip);
@@ -7764,6 +7833,7 @@ try {
         await g.pc.setRemoteDescription(remoteDesc(t.sdp));
         await flushGin(t.ip);
         if (groupCall && !activeCallAnsweredAt) activeCallAnsweredAt = Date.now();
+        if (groupCall?.takeover) { groupCall.takeover = false; sendOwnGroupCall(groupCall, true, true); }
         ringbackStop();
         playCallJoinSound();
       } catch {}
@@ -7810,6 +7880,7 @@ try {
     toast(activeCallAnsweredAt ? "Звонок завершён" : callDeclined ? "Звонок отклонён" : "Нет ответа"); hideCallUI();
   });
   await listen("safedrop-group-call-state", (e) => onGroupCallState(e.payload));
+  await listen("safedrop-own-group-call", (e) => onOwnGroupCall(e.payload));
   await listen("safedrop-groups", (e) => {
     groups = e.payload || []; normalizeGroups();
     renderGroups(); renderConv(); renderPeerCard();
@@ -7843,8 +7914,14 @@ try {
   // звонок приняли или отклонили на другом своём устройстве — здесь не звонит
   await listen("safedrop-call-elsewhere", (e) => {
     const { ip, what } = e.payload || {};
-    if (!ip || pendingOffer?.ip !== ip) return;
+    if (!ip || !pendingOffer || groupPeerIp(pendingOffer.ip) !== groupPeerIp(ip)) return;
+    const o = pendingOffer;
     pendingOffer = null;
+    if (o.group?.id && what === "call-answer") {
+      const ask = (o.group.members || []).map((m, i) => resolveMember(m, o.group.aliases?.[i]));
+      groupCallLive[o.group.id] = { notified: true, since: o.at, hold: Date.now() + GROUP_LIVE_HOLD, ask, starter: o.from, session: o.group.session || "", name: o.group.name || "", initiator: o.group.initiator || o.ip, by: { [groupPeerIp(o.ip)]: { members: [], at: Date.now() } } };
+      renderGroups();
+    }
     $("#call-modal").classList.add("hidden");
     ringbackStop();
     renderConv();
