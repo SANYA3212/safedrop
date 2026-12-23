@@ -41,6 +41,14 @@ impl GroupRef {
     }
 }
 
+/// Размеры и формат «в группе идёт звонок». Адрес через сервер (`sd-` и 64 знака
+/// ID) длиннее 64: с таким пределом сообщение терялось у всех, кто на сервере.
+fn group_call_state_ok(group: &str, session: &str, name: &str, initiator: &str, members: &[String]) -> bool {
+    !group.is_empty() && group.len() <= 128 && name.len() <= 256 && initiator.len() <= 128
+        && members.len() <= 64 && members.iter().all(|m| !m.is_empty() && m.len() <= 128)
+        && (session.is_empty() || uuid::Uuid::parse_str(session).is_ok())
+}
+
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind")]
 pub(crate) enum Frame {
@@ -1361,9 +1369,7 @@ pub(crate) async fn process_frame(
             }
         }
         Frame::GroupCallState { from: _, group, session, name, initiator, members, active } => {
-            if group.is_empty() || group.len() > 128 || name.len() > 256 || initiator.len() > 64 || members.len() > 64
-                || members.iter().any(|m| m.is_empty() || m.len() > 64)
-                || (!session.is_empty() && uuid::Uuid::parse_str(&session).is_err()) {
+            if !group_call_state_ok(&group, &session, &name, &initiator, &members) {
                 return Ok(());
             }
             // о звонке группы сообщает только её участник
@@ -2053,6 +2059,20 @@ mod tests {
         g.aliases = vec![vec!["a".to_string(); 9]];
         g.trim_aliases();
         assert!(g.aliases.is_empty());
+    }
+
+    #[test]
+    fn group_call_state_accepts_server_addresses() {
+        let sd = crate::relay::addr_of(&"a".repeat(64)); // настоящая длина ID
+        let ses = "7f0c0a52-5b0e-4c52-9d0c-0f6d3a1f2b11";
+        let ok = |i: &str, m: &[String], s: &str| super::group_call_state_ok("g", s, "Группа", i, m);
+        assert!(ok(&sd, &[sd.clone(), "26.0.0.2".into()], ses));
+        assert!(ok("", &[], ""));
+        assert!(!ok(&sd, &["x".repeat(129)], ses));
+        assert!(!ok(&"x".repeat(129), &[], ses));
+        assert!(!ok(&sd, &vec![sd.clone(); 65], ses));
+        assert!(!ok(&sd, &[String::new()], ses));
+        assert!(!ok(&sd, &[], "not-a-uuid"));
     }
 
     #[test]

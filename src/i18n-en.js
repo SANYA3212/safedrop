@@ -355,6 +355,7 @@ export const EN = {
 "Звонок отклонён на другом устройстве": "Call declined on another device",
 "Звонок прервётся.": "The call will drop.",
 "Звонок принят на другом устройстве": "Call answered on another device",
+"Звонок продолжается на другом устройстве": "The call continues on another device",
 "Звонок уже закончился": "The call has already ended",
 "Звонок через сервер не соединился — проверь, открыты ли на сервере UDP-порты TURN": "The call through the server didn't connect — check that the TURN UDP ports are open on the server",
 "Звук": "Sound",

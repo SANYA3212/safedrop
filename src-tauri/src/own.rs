@@ -73,6 +73,30 @@ struct Store {
     profile_at: i64,
 }
 
+/// Групповой звонок на одном из своих устройств: остальные показывают
+/// «Присоединиться», а при `takeover` выходят из него — он перешёл туда.
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[serde(default)]
+pub struct OwnGroupCall {
+    group: String,
+    session: String,
+    name: String,
+    initiator: String,
+    starter: String,
+    members: Vec<String>,
+    active: bool,
+    takeover: bool,
+}
+
+impl OwnGroupCall {
+    fn valid(&self) -> bool {
+        !self.group.is_empty() && self.group.len() <= 128
+            && (self.session.is_empty() || uuid::Uuid::parse_str(&self.session).is_ok())
+            && self.name.len() <= 256 && self.initiator.len() <= 128 && self.starter.len() <= 256
+            && self.members.len() <= 64 && self.members.iter().all(|m| !m.is_empty() && m.len() <= 128)
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "kind")]
 enum OwnFrame {
@@ -115,6 +139,9 @@ enum OwnFrame {
         #[serde(default)]
         what: String,
     },
+    /// групповой звонок, который идёт на этом устройстве
+    #[serde(rename = "own-group-call")]
+    GroupCall { state: OwnGroupCall },
     #[serde(rename = "own-want")]
     Want { names: Vec<String> },
     /// после строки — `size` байт файла
@@ -620,6 +647,19 @@ pub fn call_elsewhere(peer: &str, what: &str) {
     }
 }
 
+/// Групповой звонок на этом устройстве (начался, идёт, перешёл сюда, закончился).
+#[tauri::command]
+pub async fn own_group_call(state: OwnGroupCall) -> Result<(), String> {
+    if !state.valid() {
+        return Err("bad group call state".into());
+    }
+    for d in crate::relay::siblings() {
+        let state = state.clone();
+        tokio::spawn(async move { let _ = send(&d.dev, &OwnFrame::GroupCall { state }).await; });
+    }
+    Ok(())
+}
+
 /// Профиль поменяли здесь: он новее, чем на других своих устройствах.
 pub async fn profile_changed(app: &AppHandle) {
     let at = now_ms();
@@ -671,6 +711,11 @@ pub async fn serve(app: AppHandle, sock: crate::tls::Stream, dev: String) -> Res
                 #[cfg(target_os = "android")]
                 crate::mobile::call_gone(&peer, false);
                 let _ = app.emit("safedrop-call-elsewhere", serde_json::json!({"ip": peer, "what": what}));
+            }
+        }
+        OwnFrame::GroupCall { state } => {
+            if state.valid() {
+                let _ = app.emit("safedrop-own-group-call", state);
             }
         }
         OwnFrame::Want { names } => {
@@ -1160,5 +1205,22 @@ mod tests {
         assert!(s.contains("\"kind\":\"own-call\""));
         assert!(matches!(serde_json::from_str::<OwnFrame>(r#"{"kind":"own-future"}"#).unwrap(), OwnFrame::Unknown));
         assert!(matches!(serde_json::from_str::<OwnFrame>(r#"{"kind":"own-msgs"}"#).unwrap(), OwnFrame::Msgs { live: false, .. }));
+        // кадр новее этой версии (с вложенными полями) — не ошибка: так же старые
+        // версии принимают own-group-call
+        assert!(matches!(serde_json::from_str::<OwnFrame>(r#"{"kind":"own-later","state":{"group":"g","members":["a"]}}"#).unwrap(), OwnFrame::Unknown));
+    }
+
+    #[test]
+    fn own_group_call_is_checked() {
+        let f = |s: &str| match serde_json::from_str::<OwnFrame>(s).unwrap() {
+            OwnFrame::GroupCall { state } => state,
+            other => panic!("{other:?}"),
+        };
+        let ok = f(r#"{"kind":"own-group-call","state":{"group":"g1","members":["sd-a"],"active":true}}"#);
+        assert!(ok.valid() && ok.active && !ok.takeover);
+        assert!(!f(r#"{"kind":"own-group-call","state":{}}"#).valid());
+        assert!(!f(r#"{"kind":"own-group-call","state":{"group":"g1","session":"not-a-uuid"}}"#).valid());
+        let many = OwnGroupCall { group: "g1".into(), members: vec!["a".into(); 65], ..Default::default() };
+        assert!(!many.valid());
     }
 }

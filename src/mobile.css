@@ -120,6 +120,9 @@ html.mobile #btn-call {
   background: transparent; color: var(--text); display: grid; place-items: center; place-content: center; gap: 0; line-height: 0;
 }
 html.mobile #btn-call .ic { width: 23px; height: 23px; margin: 0 !important; vertical-align: 0 !important; }
+/* в группе уже идёт звонок: зелёная кнопка с надписью, а не просто трубка */
+html.mobile #btn-call.live-call { display: flex; align-items: center; gap: 6px; width: auto; height: 40px; padding: 0 14px; border-radius: 20px; background: #2f9e5b; color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; }
+html.mobile #btn-call.live-call .ic { width: 18px; height: 18px; }
 html.mobile #seg { display: none; }
 html.mobile body.m-screens #seg { display: flex; margin: 8px 12px 0; }
 html.mobile #messages { padding: 8px 10px; gap: 2px; }
