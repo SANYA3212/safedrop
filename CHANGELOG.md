@@ -6,6 +6,8 @@
 
 ## [Не выпущено]
 
+## [0.3.54] — 2026-12-24
+
 ### Исправлено
 - Если ответить на групповой звонок на телефоне, теперь в него можно войти и с компьютера: в группе видна кнопка «Присоединиться», и звонок переходит на компьютер. Раньше компьютер не знал, что звонок идёт: участники сообщают о нём только тем, кого в нём нет, а ты для них уже был в звонке. На другом устройстве звонок при этом завершается сам, если там стоит версия с этим исправлением.
 - После обрыва связи можно вернуться в групповой звонок и тогда, когда все соединены через сервер. Исправление из 0.3.53 работало только при прямой связи: сообщение «в группе идёт звонок» с серверными адресами SafeDrop отбрасывал, потому что они длиннее, чем он ожидал.
@@ -14,6 +16,16 @@
 - Если отбой участника потерялся, он пропадает из звонка сам, примерно через минуту. Раньше его плитка с подписью «нет связи» висела до конца разговора.
 - В истории звонков больше не обрезаются серверные адреса участников.
 - Если участник группового звонка перешёл на другое устройство, идущая демонстрация открывается ему и там.
+
+### English
+- **A group call answered on your phone can now be picked up on the computer.** The group shows a "Join" button, and the call moves to the computer. Before, the computer did not know the call was running and started a new one that nobody answered.
+- The device you moved from leaves the call by itself if it has this version. On an older version, hang up there by hand; the call on the computer keeps going.
+- **You can get back into a group call after a dropped connection when everyone is connected through the server.** The fix in 0.3.53 only worked over a direct connection.
+- You can call a group again right after the previous call. Before, through the server, SafeDrop tried to join the finished call for up to a minute and it rang for nobody.
+- Two members who started connecting to each other at the same moment could hang on "connecting…" and not hear each other. Fixed.
+- If a member's hang-up gets lost, they disappear from the call after about a minute. Before, their tile stayed until the end of the call.
+- Call history no longer cuts off the server addresses of members.
+- A screen share that is already running opens on the device you moved to.
 
 ## [0.3.53] — 2026-12-22
 
