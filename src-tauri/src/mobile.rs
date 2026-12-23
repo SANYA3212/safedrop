@@ -683,6 +683,18 @@ pub async fn m_update_ready(app: AppHandle, open: bool) -> Result<bool, String> 
     .map_err(|e| e.to_string())?
 }
 
+/// Как Android ставит обновление: {stage: "" | install | ask | failed | aborted, why}.
+/// `open` — снова показать окно подтверждения.
+#[tauri::command]
+pub async fn m_update_state(app: AppHandle, open: bool) -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let n = app.try_state::<Native<tauri::Wry>>().ok_or("нет плагина Android")?;
+        n.0.run_mobile_plugin::<serde_json::Value>("updateState", serde_json::json!({ "on": open })).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// APK — это SafeDrop версии `version`, новее установленного и подписан тем же
 /// ключом.
 pub async fn update_verify(app: AppHandle, path: &Path, version: &str) -> Result<(), String> {

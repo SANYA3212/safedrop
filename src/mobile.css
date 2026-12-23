@@ -12,6 +12,8 @@ html.mobile {
   --m-peer-def: rgba(255, 255, 255, .08);
   -webkit-tap-highlight-color: transparent;
 }
+/* полоса прокрутки из ПК занимает место и сдвигает экран */
+html.mobile ::-webkit-scrollbar { width: 0; height: 0; }
 html.mobile:not(.m-ready) #app { visibility: hidden; }
 html.mobile body { font-size: 15px; overscroll-behavior: none; }
 html.mobile #bg { inset: 0; }
@@ -169,6 +171,13 @@ html.mobile body.m-settings:not(.m-section) #details {
   --input: #252a35; --btn: #252a35; --btn-text: #eef0f5; --hover: rgba(255, 255, 255, .06);
   background: #0e1015; color: #eef0f5;
 }
+/* «Внешний вид» над фоном темы: шапка сплошная, чтобы сквозь неё не читался
+   прокрученный текст, а карточка темнее — чтобы читалось на светлой картинке */
+html.mobile body.m-settings.m-section:has(#sec-appearance.m-cur) #details {
+  --m-bg: #0b0c10; --card: rgba(11, 12, 16, .62);
+  --input: rgba(255, 255, 255, .1); --btn: rgba(255, 255, 255, .1); --btn-text: #eef0f5;
+  --text: #eef0f5; --muted: #a5adbd; --line: rgba(255, 255, 255, .1); color: #eef0f5;
+}
 /* список разделов ↔ страница раздела ↔ поиск */
 html.mobile body.m-section :is(#m-me, #m-set-nav, .settings-search) { display: none; }
 html.mobile body.m-set-search:not(.m-section) :is(#m-me, #m-set-nav) { display: none; }
@@ -176,7 +185,8 @@ html.mobile body.m-settings:not(.m-section):not(.m-set-search) #settings-acc { d
 html.mobile body.m-section .set-sec:not(.m-cur) { display: none; }
 html.mobile body.m-section .set-sec > summary { display: none; }
 html.mobile body.m-settings #m-bar-set { border-bottom-color: transparent; }
-html.mobile body.m-settings #details { color-scheme: dark; accent-color: var(--accent); }
+html.mobile body.m-settings #details { color-scheme: dark; accent-color: var(--accent-lit, var(--accent)); }
+html.mobile #settings-acc .val { color: var(--muted); font-size: 13.5px; }
 html.mobile #set-search {
   min-height: 46px; border: 0; border-radius: 14px; padding: 10px 16px 10px 46px; font-size: 16px;
   background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d95a7' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.500'/%3E%3Cpath d='m16 16 4 4'/%3E%3C/svg%3E") 15px center / 21px no-repeat;
@@ -214,7 +224,7 @@ html.mobile #settings-acc .set-sec { border: 0; background: transparent; overflo
 html.mobile #settings-acc .set-sec.m-none { display: none; }
 html.mobile #settings-acc .set-sec > summary { padding: 14px 10px 8px; font-size: 16px; }
 html.mobile #settings-acc .set-sec > .card { background: var(--card); border: 0; border-radius: 18px; padding: 16px; margin: 0 0 14px; }
-html.mobile #settings-acc .card h3 { margin: 0 0 10px; font-size: 14.5px; font-weight: 600; color: var(--accent); }
+html.mobile #settings-acc .card h3 { margin: 0 0 10px; font-size: 14.5px; font-weight: 600; color: var(--accent-lit, var(--accent)); }
 html.mobile #settings-acc .muted { font-size: 13.5px; line-height: 1.45; }
 html.mobile #settings-acc .muted.wrap { word-break: normal; overflow-wrap: anywhere; }
 /* галочки — переключателями справа */
@@ -228,7 +238,7 @@ html.mobile #settings-acc label.check input::after {
   content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); transition: transform .18s;
 }
-html.mobile #settings-acc label.check input:checked { background: var(--accent); }
+html.mobile #settings-acc label.check input:checked { background: var(--accent-lit, var(--accent)); }
 html.mobile #settings-acc label.check input:checked::after { transform: translateX(20px); }
 html.mobile #settings-acc label.check input:disabled { opacity: .45; }
 /* кнопки и поля: залитые, без рамок */
@@ -285,6 +295,10 @@ html.mobile #m-update {
   background: linear-gradient(90deg, #1f8f55, #23a559); color: #fff; text-align: left;
 }
 html.mobile #m-update.hidden { display: none; }
+html.mobile #m-update.busy { position: relative; opacity: 1; }
+html.mobile #m-update.busy::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--p, 0%); background: #fff; opacity: .85; transition: width .2s; }
+html.mobile #m-update.busy .m-ic { animation: m-pulse 1.1s ease-in-out infinite alternate; }
+@keyframes m-pulse { to { opacity: .35; } }
 html.mobile #m-update b, html.mobile #m-update small { display: block; }
 html.mobile #m-update small { font-size: 13px; opacity: .9; }
 html.mobile .m-qr-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; font-size: 17px; font-weight: 600; }

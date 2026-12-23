@@ -15,7 +15,8 @@ The same account as SafeDrop on your computer.
 
 [Download APK](https://github.com/SANYA3212/safedrop/releases?q=android&expanded=true) · [Windows version](https://github.com/SANYA3212/safedrop/tree/master) · [Changelog](CHANGELOG.md) · [Русский](#safedrop-для-android-по-русски)
 
-<img src="docs/screenshots/android-login.png" alt="Sign in" width="260" /> <img src="docs/screenshots/android-chats.png" alt="Chats" width="260" /> <img src="docs/screenshots/android-chat.png" alt="Chat" width="260" />
+<img src="docs/screenshots/android-chats.png" alt="Chats" width="240" /> <img src="docs/screenshots/android-chat.png" alt="Chat" width="240" /> <img src="docs/screenshots/android-call.png" alt="Call" width="240" /><br>
+<img src="docs/screenshots/android-settings.png" alt="Settings" width="240" /> <img src="docs/screenshots/android-theme.png" alt="Your own theme" width="240" /> <img src="docs/screenshots/android-login.png" alt="Sign in" width="240" />
 
 </div>
 
@@ -31,7 +32,7 @@ It's a beta: it works, but expect rough edges. The interface is in English or Ru
 
 1. Download `SafeDrop_<version>_android-arm64.apk` from the [Android release](https://github.com/SANYA3212/safedrop/releases?q=android&expanded=true) and open it on the phone. Android will ask to allow installing apps from this source — allow it.
 2. You need Android 10 or newer on a 64-bit (ARM64) phone.
-3. Update the server to the one from the same release (`safedrop-server`): copy it over the old one and run `sudo sh install.sh`. The password and the server key are kept. An older server works for chats, but not for one account on several devices or calls to a closed phone.
+3. The server only needs an update when it changes, not with every release. Version 0.3.51 or newer is fine. If yours is older, take `safedrop-server` from the [newest Android release that has it](https://github.com/SANYA3212/safedrop/releases?q=android&expanded=true) (now 0.3.54), copy it over the old one and run `sudo sh install.sh`. The password and the server key are kept. An older server works for chats, but not for one account on several devices or calls to a closed phone.
 
 SafeDrop updates itself from version 0.3.53 on: it looks for Android releases on GitHub, checks that the APK is signed with the same key and installs it while the app is in the background. The first time, Android asks you to allow SafeDrop to install apps; some phones ask to confirm every update. You can also update by hand in Settings → Updates. Your chats and settings stay.
 
@@ -137,7 +138,7 @@ The APK lands in `src-tauri/gen/android/app/build/outputs/apk/`. The Android pro
 
 1. Скачай `SafeDrop_<версия>_android-arm64.apk` из [выпуска для Android](https://github.com/SANYA3212/safedrop/releases?q=android&expanded=true) и открой на телефоне. Android попросит разрешить установку из этого источника — разреши.
 2. Нужен Android 10 или новее на 64-битном (ARM64) телефоне.
-3. Обнови сервер на тот, что в том же выпуске (`safedrop-server`): положи его на место старого и выполни `sudo sh install.sh`. Пароль и ключ сервера сохранятся. Со старым сервером чаты работают, но не будет одного аккаунта на нескольких устройствах и звонков на закрытый телефон.
+3. Сервер нужно обновлять, только когда он изменился, а не с каждым выпуском. Версия 0.3.51 и новее подходит. Если твой старше, возьми `safedrop-server` из [последнего выпуска для Android, где он есть](https://github.com/SANYA3212/safedrop/releases?q=android&expanded=true) (сейчас это 0.3.54), положи его на место старого и выполни `sudo sh install.sh`. Пароль и ключ сервера сохранятся. Со старым сервером чаты работают, но не будет одного аккаунта на нескольких устройствах и звонков на закрытый телефон.
 
 С версии 0.3.53 SafeDrop обновляется сам: находит на GitHub выпуски для Android, проверяет, что APK подписан тем же ключом, и ставит его, пока приложение свёрнуто. В первый раз Android попросит разрешить SafeDrop установку приложений, а некоторые телефоны просят подтверждать каждое обновление. Вручную — «Настройки» → «Обновления». Переписка и настройки остаются.
 

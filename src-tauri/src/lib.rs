@@ -3389,6 +3389,7 @@ pub fn run() {
             #[cfg(target_os = "android")] mobile::m_keep_alive,
             #[cfg(target_os = "android")] mobile::m_battery,
             #[cfg(target_os = "android")] mobile::m_update_ready,
+            #[cfg(target_os = "android")] mobile::m_update_state,
         ])
         .build(tauri::generate_context!())
         .expect("error while running SafeDrop")

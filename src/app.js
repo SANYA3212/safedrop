@@ -445,6 +445,10 @@ function applyTheme() {
   // текст на кнопках цвета акцента: на светлом акценте белый не прочитать
   const [ar, ag, ab] = hexA(t.accent || "#5b8cff", 1).match(/\d+/g).map(Number);
   r.setProperty("--on-accent", ar * .299 + ag * .587 + ab * .114 > 170 ? "#111318" : "#fff");
+  // тёмный акцент на тёмном не видно: переключатели и ползунки телефона (mobile.css)
+  // берут его же, но осветлённым
+  const lit = Math.max(0, (140 - (ar * .299 + ag * .587 + ab * .114)) / 255);
+  r.setProperty("--accent-lit", `rgb(${[ar, ag, ab].map((v) => Math.round(v + (255 - v) * lit)).join(",")})`);
   tokens.setProperty("--accent2", t.accent_secondary || "#9b59ff");
   r.setProperty("--button-gradient-from", t.button_gradient_from || "#5b8cff");
   r.setProperty("--button-gradient-to", t.button_gradient_to || "#9b59ff");
@@ -4690,7 +4694,7 @@ function renderCallScreenStage() {
   }
   const people = [];
   if (groupCall) {
-    people.push({ key: "me", name: "Ты", ava: `<span class="ava lg"><span>${avaInner(profile.avatar, ((profile.nickname || settings?.device_name || "?")[0] || "?").toUpperCase())}</span></span>`, muted: micIsMuted() });
+    people.push({ key: "me", name: t("Ты"), ava: `<span class="ava lg"><span>${avaInner(profile.avatar, ((profile.nickname || settings?.device_name || "?")[0] || "?").toUpperCase())}</span></span>`, muted: micIsMuted() });
     for (const m of groupCallShown()) {
       const p = callPeerByIp(m);
       const nm = p ? dispName(p) : m;
@@ -7001,9 +7005,44 @@ async function ghAutoReport() {
   localStorage.removeItem(GH_AUTO_KEY);
   toast(`SafeDrop обновился до ${t.ver}`);
 }
+// Ход обновления для полоски и кнопки на телефоне (mobile.js):
+// "" — ничего не идёт, load — качается, install — ставит Android, ask — Android
+// ждёт подтверждения.
+let ghStageNow = "";
+function ghStage(stage) {
+  ghStageNow = stage;
+  window.dispatchEvent(new CustomEvent("sd-update-stage", { detail: stage }));
+}
+// Android ставит обновление ещё несколько секунд после apply_update. Всё это
+// время кнопка занята: повторное нажатие качало и ставило бы заново.
+async function ghWaitInstall() {
+  for (;;) {
+    const s = await invoke("m_update_state", { open: false });
+    if (s?.stage === "failed") throw s.why;
+    if (s?.stage === "aborted") { toast("Установка отменена. Нажми «Обновить», чтобы продолжить: скачивать заново не нужно"); return; }
+    if (s?.stage !== "install" && s?.stage !== "ask") return;
+    if (ghStageNow !== s.stage) ghStage(s.stage);
+    await new Promise((r) => setTimeout(r, 700));
+  }
+}
+// Страницу открыли заново, пока Android ставит обновление.
+async function ghResume() {
+  if (hostOs !== "android" || ghBusy) return;
+  const s = await invoke("m_update_state", { open: false }).catch(() => null);
+  if (ghBusy || (s?.stage !== "install" && s?.stage !== "ask")) return;
+  ghBusy = true;
+  try { await ghWaitInstall(); }
+  catch (e) { toast("Обновление не установлено: " + e, true); }
+  finally { ghBusy = false; ghStage(""); }
+}
+let ghAsking = false; // вопрос «Обновить?» уже на экране
 async function ghInstall() {
-  const ver = ghLatest;
-  if (!ver || ghBusy) return;
+  if (ghStageNow === "ask") { await invoke("m_update_state", { open: true }).catch(() => {}); return; }
+  if (!ghLatest || ghBusy || ghAsking) return;
+  ghAsking = true;
+  try { await ghAskInstall(ghLatest); } finally { ghAsking = false; }
+}
+async function ghAskInstall(ver) {
   const cur = (await refreshMyVer()) || "";
   const call = typeof inVoice === "function" && inVoice() ? " Звонок прервётся." : "";
   const yes = await askConfirm(`Обновить SafeDrop до ${ver}?`,
@@ -7013,15 +7052,17 @@ async function ghInstall() {
 }
 async function ghDownloadAndApply(ver, auto = false) {
   if (ghBusy) return;
-  if (hostOs === "android" && !(await invoke("m_update_ready", { open: !auto }).catch(() => false))) {
+  ghBusy = true;
+  const phone = hostOs === "android";
+  if (phone && !(await invoke("m_update_ready", { open: !auto }).catch(() => false))) {
+    ghBusy = false;
     if (!auto) toast("Разреши SafeDrop устанавливать приложения, вернись сюда и нажми «Обновить» ещё раз");
     return;
   }
-  if (ghBusy) return;
-  ghBusy = true;
+  ghStage("load");
   const btn = $("#me-update");
   if (btn) btn.disabled = true;
-  if (!auto || hostOs !== "android") toast(`Скачиваю SafeDrop ${ver}…`);
+  if (!phone) toast(`Скачиваю SafeDrop ${ver}…`);
   try {
     if (auto) localStorage.setItem(GH_AUTO_KEY, JSON.stringify({ ver, at: Date.now() }));
     const path = await invoke("download_github_update", { version: ver });
@@ -7029,12 +7070,14 @@ async function ghDownloadAndApply(ver, auto = false) {
       localStorage.removeItem(GH_AUTO_KEY);
       return;
     }
-    toast("Подпись верна — запускаю установщик…");
+    if (phone) ghStage("install"); else toast("Подпись верна — запускаю установщик…");
     await invoke("apply_update", { path, version: ver });
+    if (phone) await ghWaitInstall();
   } catch (e) {
     toast("Обновление не установлено: " + e, true);
   } finally {
     ghBusy = false;
+    ghStage("");
     if (btn) btn.disabled = false;
   }
 }
@@ -7062,6 +7105,7 @@ async function ghDownloadAndApply(ver, auto = false) {
     invoke("save_settings", { settings }).catch((err) => toast("Не сохранилось: " + err, true));
   };
   setTimeout(() => ghAutoReport().catch(() => {}), 3000);
+  setTimeout(ghResume, 1500);
   $("#me-update")?.addEventListener("click", ghInstall);
   setTimeout(() => ghCheck(), 8000);
   setInterval(() => ghCheck(), 60000);

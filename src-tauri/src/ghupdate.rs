@@ -363,6 +363,19 @@ pub async fn download_github_update(app: tauri::AppHandle, version: String) -> R
     if crate::transfer::cmp_ver(&version, &crate::app_version()) != std::cmp::Ordering::Greater {
         return Err(format!("версия {version} не новее установленной"));
     }
+    // Повторное нажатие (или заново открытая страница) не качает второй раз:
+    // ждёт первую загрузку и берёт её файл, если он проходит ту же проверку.
+    #[cfg(target_os = "android")]
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    #[cfg(target_os = "android")]
+    let _one = ONE.lock().await;
+    #[cfg(target_os = "android")]
+    {
+        let ready = download_dir().join(asset_name(&version));
+        if ready.is_file() && crate::mobile::update_verify(app.clone(), &ready, &version).await.is_ok() {
+            return Ok(ready.to_string_lossy().to_string());
+        }
+    }
     let mut last: Option<std::time::Instant> = None;
     let emit = |done: usize, total: Option<usize>| {
         let finished = total.is_some_and(|t| done >= t);

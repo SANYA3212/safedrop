@@ -22,7 +22,13 @@ export const EN = {
 "SafeDrop скачает и поставит новую версию, пока он свёрнут и нет звонка. Android иногда просит подтвердить установку — тогда придёт уведомление.": "SafeDrop downloads and installs a new version while it is in the background and there is no call. Android sometimes asks you to confirm the installation, then you get a notification.",
 "Проверить обновления": "Check for updates",
 "Нажми, чтобы обновить": "Tap to update",
-"Проверяю подпись и ставлю…": "Checking the signature and installing…",
+"Проверяю подпись…": "Checking the signature…",
+"Готовлю загрузку…": "Getting the download ready…",
+"Обновление SafeDrop": "SafeDrop update",
+"Устанавливаю… SafeDrop закроется сам": "Installing… SafeDrop will close by itself",
+"Подтверди установку": "Confirm the installation",
+"Подтверди установку. Окно закрылось — нажми сюда": "Confirm the installation. If the window is gone, tap here",
+"Установка отменена. Нажми «Обновить», чтобы продолжить: скачивать заново не нужно": "Installation cancelled. Tap Update to continue: nothing needs downloading again",
 "Разреши SafeDrop устанавливать приложения, вернись сюда и нажми «Обновить» ещё раз": "Allow SafeDrop to install apps, come back here and tap Update again",
 "скачанный файл повреждён": "the downloaded file is damaged",
 "Обновление с GitHub работает только в Windows и Android": "Updates from GitHub work only on Windows and Android",
@@ -1981,6 +1987,11 @@ export const EN_PATTERNS = [
 [
 "^Вышел SafeDrop ([\\d.]+)$",
 "SafeDrop {0} is out",
+[0]
+],
+[
+"^Обновление до ([\\d.]+)$",
+"Updating to {0}",
 [0]
 ],
 [

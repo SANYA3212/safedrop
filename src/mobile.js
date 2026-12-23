@@ -816,22 +816,31 @@ function buildUpdates() {
   const card = el("div", { class: "card" }, $("#build-info"), $("#upd-gh-status"), el("div", { class: "row" }, btn));
   const opts = el("div", { class: "card" }, check, about, auto, aboutAuto);
   sec.querySelector("summary").after(card, opts);
-  let found = "";
-  btn.onclick = async () => {
-    if (found) { app?.installUpdate(); return; }
-    btn.disabled = true;
-    try { await app?.checkUpdate(); } finally { btn.disabled = false; }
+  // Пока качается и ставится, полоска и кнопка не нажимаются и показывают ход;
+  // «подтверди» — нажимаются: снова открывают окно Android.
+  let found = "", stage = "", done = "";
+  const show = () => {
+    const busy = stage === "load" || stage === "install";
+    strip.classList.toggle("hidden", !found && !stage);
+    strip.disabled = btn.disabled = busy;
+    strip.classList.toggle("busy", busy);
+    text.textContent = stage ? (found ? `Обновление до ${found}` : "Обновление SafeDrop") : `Вышел SafeDrop ${found}`;
+    const step = stage === "load" ? (done === "100" ? "Проверяю подпись…" : done ? `Скачиваю: ${done}%` : "Готовлю загрузку…")
+      : stage === "install" ? "Устанавливаю… SafeDrop закроется сам" : stage === "ask" ? "Подтверди установку" : "";
+    pct.textContent = stage === "ask" ? "Подтверди установку. Окно закрылось — нажми сюда" : step || "Нажми, чтобы обновить";
+    btn.textContent = step || (found ? `Обновить до ${found}` : "Проверить обновления");
+    strip.style.setProperty("--p", stage === "load" ? `${done || 0}%` : "100%");
   };
-  window.addEventListener("sd-update", (e) => {
-    found = typeof e.detail === "string" ? e.detail : "";
-    strip.classList.toggle("hidden", !found);
-    text.textContent = `Вышел SafeDrop ${found}`;
-    pct.textContent = "Нажми, чтобы обновить";
-    btn.textContent = found ? `Обновить до ${found}` : "Проверить обновления";
-  });
+  btn.onclick = async () => {
+    if (found || stage) { app?.installUpdate(); return; }
+    btn.disabled = true;
+    try { await app?.checkUpdate(); } finally { show(); }
+  };
+  window.addEventListener("sd-update", (e) => { found = typeof e.detail === "string" ? e.detail : ""; show(); });
+  window.addEventListener("sd-update-stage", (e) => { stage = String(e.detail || ""); done = ""; show(); });
   listen("safedrop-gh-update-progress", (e) => {
-    const { done = 0, total = 0 } = e.payload || {};
-    if (total) pct.textContent = done >= total ? "Проверяю подпись и ставлю…" : `Скачиваю: ${Math.floor((done / total) * 100)}%`;
+    const { done: got = 0, total = 0 } = e.payload || {};
+    if (total && stage === "load") { done = String(Math.min(100, Math.floor((got / total) * 100))); show(); }
   }).catch(() => {});
 }
 async function logout() {

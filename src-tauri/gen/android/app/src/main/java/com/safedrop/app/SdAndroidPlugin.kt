@@ -115,6 +115,17 @@ class SdAndroidPlugin(private val first: Activity) : Plugin(first) {
   @Command
   fun updateInstall(invoke: Invoke) = update(invoke, true)
 
+  /** Как идёт установка (AppUpdate.state); on — снова открыть окно подтверждения. */
+  @Command
+  fun updateState(invoke: Invoke) {
+    val args = invoke.parseArgs(KeepArgs::class.java)
+    val (stage, why) = AppUpdate.state(activity.applicationContext, if (args.on) activity else null)
+    val r = app.tauri.plugin.JSObject()
+    r.put("stage", stage)
+    r.put("why", why)
+    invoke.resolve(r)
+  }
+
   /** Проверить скачанный APK и, если надо, поставить (AppUpdate) — не в потоке окна. */
   private fun update(invoke: Invoke, install: Boolean) {
     val args = invoke.parseArgs(UpdateArgs::class.java)
