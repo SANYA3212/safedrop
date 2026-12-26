@@ -6,6 +6,44 @@
 
 ## [Не выпущено]
 
+## [0.3.55] — 2026-12-27
+
+### Добавлено
+- Если во время звонка с одним человеком SafeDrop вылетел или пропала связь, в звонок можно вернуться в течение минуты. Второй остаётся в звонке и ждёт. После запуска SafeDrop покажет окно «Вернуться в звонок». Если программа не закрывалась, а пропадала только связь, звонок восстановится сам. Не вернулся за минуту — звонок завершается. Если трубку положили сами, звонок завершается сразу, как раньше. Нужна новая версия у обоих.
+
+### Исправлено
+- Звонок взяли на компьютере, а потом сбросили на телефоне — разговор больше не обрывается. Раньше у звонившего звонок мог завершиться, а на компьютере оставалась тишина. Случалось, если связь с сервером на секунду пропадала или друг был записан по прямому адресу (Radmin, локальная сеть).
+- Телефон перестаёт звонить, когда трубку взяли на компьютере, даже если друг записан по прямому адресу или SafeDrop на телефоне закрыт.
+- Во время звонка под именем друга видно, в какую игру он играет.
+- Контакт снова можно удалить: правой кнопкой мыши по нему, «Удалить контакт». Скан сети и сервер его не вернут. Он появится снова, только если сам напишет, позвонит или пришлёт файл. Вернуть его самому можно кнопкой добавления контакта: впиши его ник.
+- Свой телефон или второй компьютер с тем же аккаунтом больше не появляется в контактах. Раньше в каждой новой сети он добавлялся ещё раз. Старые копии убираются сами.
+- Когда друг отключается, в подсказке видно его имя, а не длинный номер.
+- Из «Файлы и передачи» можно вернуться в чат: кнопкой «Вернуться в чат», клавишей Esc или щелчком по любому чату в списке. Раньше выйти можно было только через экран звонка.
+- Звёздочку доверенного снова можно поставить и убрать: правой кнопкой мыши по контакту. Раньше кнопка была только в карточке контакта, а её на компьютере не видно.
+
+### Безопасность
+- На Windows данные SafeDrop на диске теперь зашифрованы: чаты, картинки из них, контакты, история звонков, настройки, пароль сервера и ключ этого компьютера. Открыть их можно только под твоей учётной записью Windows. Старые файлы шифруются сами при первом запуске. После этого версию 0.3.54 и старше ставить поверх нельзя: она эти данные не прочитает. Папка данных, скопированная на другой компьютер, тоже не откроется. Полученные файлы в LoadDrop лежат как раньше, без шифрования.
+- Плеер YouTube в совместном просмотре работает отдельно от SafeDrop. Раньше в главное окно загружался скрипт с youtube.com, и если бы его подменили, он получил бы доступ к чатам и файлам. Заодно главному окну запрещено запускать любые чужие скрипты.
+- Видео по ссылке в чате загружается только после нажатия. Раньше оно начинало грузиться само, и сайт видел твой IP-адрес.
+- Чужой экран открывается сам только от участника твоего звонка. Если экран показывают без звонка, SafeDrop сначала спросит, а показ от того, кому ты никогда не писал, не откроет.
+- Голосовые и видео из чата принимаются без вопроса только от тех, кому ты сам писал, до 20 МБ за файл и до 200 МБ в сутки от одного человека. Раньше незнакомцу хватало одного сообщения, а общего предела не было. Для доверенных контактов (со звёздочкой) по-прежнему действует настройка автоприёма.
+
+### English
+- If SafeDrop crashes or the connection drops during a one-to-one call, you can return to it within a minute. The other person stays in the call and waits. When SafeDrop starts again, it shows "Return to call". If only the connection was lost, the call reconnects by itself. After a minute the call ends. Hanging up still ends the call right away. Both people need this version.
+- Answering a call on the computer and then declining it on the phone no longer breaks the call. It could end for the caller while the computer stayed in a silent call. This happened after a short loss of the server connection, or when the friend was saved by a direct address (Radmin, local network).
+- The phone stops ringing once the call is answered on the computer, even if the friend is saved by a direct address or SafeDrop is closed on the phone.
+- During a call you can see which game your friend is playing, under their name.
+- You can delete a contact again: right-click it and choose "Delete contact". The network scan and the server will not bring it back. It returns only if that person writes, calls or sends you a file. To bring it back yourself, use the add contact button and type their nickname.
+- Your own phone or second computer with the same account no longer shows up as a contact. Before, it was added again in every new network. Old copies are removed automatically.
+- When a friend disconnects, the notice shows their name instead of a long number.
+- You can get back to the chat from "Files and transfers": with the "Back to chat" button, with Esc, or by clicking any chat in the list. Before, the only way out was through the call screen.
+- You can mark a contact as trusted (the star) or remove the mark again: right-click the contact. The old button was in a card that is not visible on a computer.
+- **On Windows, SafeDrop data on disk is now encrypted:** chats, their images, contacts, call history, settings, the server password and this computer's key. Only your Windows account can open it. Old files are encrypted on the first start. After that, do not install 0.3.54 or older over it: those versions cannot read the data. A data folder copied to another computer will not open either. Received files in LoadDrop are not encrypted, as before.
+- The YouTube player in "watch together" is now separate from SafeDrop. Before, a script from youtube.com was loaded into the main window. The main window can no longer run any outside scripts.
+- A video link in a chat loads only after you click it. Before, it started loading by itself and the site saw your IP address.
+- Someone else's screen opens by itself only if they are in a call with you. Outside a call SafeDrop asks first, and ignores people you have never written to.
+- Voice messages and videos from a chat are accepted without asking only from people you have written to, up to 20 MB per file and 200 MB a day per person. Trusted contacts (with a star) still follow the auto-accept setting.
+
 ## [0.3.54] — 2026-12-24
 
 ### Исправлено

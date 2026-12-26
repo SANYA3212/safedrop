@@ -188,7 +188,7 @@ fn save_store(app: &AppHandle) {
     if let Ok(data) = data {
         let path = store_path(app);
         let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, data).is_ok() {
+        if crate::secure::write(&tmp, data).is_ok() {
             let _ = std::fs::rename(&tmp, &path);
         }
     }
@@ -343,7 +343,7 @@ fn groups_version(groups: &[Group], sync: &GroupSyncState) -> String {
 /// изменения после запуска), и ждать изменений.
 pub fn start(app: AppHandle) {
     let path = store_path(&app);
-    let store = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Store>(&s).ok()).unwrap_or_default();
+    let store = crate::secure::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Store>(&s).ok()).unwrap_or_default();
     {
         let mut g = lock();
         g.app = Some(app.clone());
@@ -708,7 +708,9 @@ pub async fn serve(app: AppHandle, sock: crate::tls::Stream, dev: String) -> Res
                 // ответили или отклонили на другом своём устройстве: здесь не звонить
                 #[cfg(target_os = "android")]
                 crate::mobile::call_gone(&peer, false);
-                let _ = app.emit("safedrop-call-elsewhere", serde_json::json!({"ip": peer, "what": what}));
+                // здесь контакт может быть записан по прямому адресу
+                let ip = crate::ident::owner(&app.state::<AppState>(), &peer).await;
+                let _ = app.emit("safedrop-call-elsewhere", serde_json::json!({"ip": ip, "what": what}));
             }
         }
         OwnFrame::GroupCall { state } => {

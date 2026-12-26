@@ -218,7 +218,7 @@ pub async fn maybe_to_dev<F: std::future::Future>(dev: Option<String>, f: F) -> 
     }
 }
 
-fn target_dev() -> Option<String> {
+pub fn target_dev() -> Option<String> {
     TARGET_DEV.try_with(|d| d.clone()).ok()
 }
 
@@ -228,11 +228,48 @@ pub fn from_dev() -> Option<String> {
 }
 
 /// Кадры звонка: после ответа идут только устройству, с которым звонок.
-const CALL_KINDS: &[&str] = &["call-offer", "call-answer", "ice", "call-hangup", "screen-offer", "screen-answer", "screen-ice", "screen-stop"];
+const CALL_KINDS: &[&str] = &["call-offer", "call-answer", "call-wait", "call-resume", "ice", "call-hangup", "screen-offer", "screen-answer", "screen-ice", "screen-stop"];
 /// Звонок дольше этого без единого кадра — не тот же звонок.
 const PIN_FOR: Duration = Duration::from_secs(12 * 3600);
 
+/// Кадр звонка (идёт выбранному устройству контакта, а не «кому-нибудь»).
+pub fn is_call_kind(kind: &str) -> bool {
+    CALL_KINDS.contains(&kind)
+}
+
+/// Контакт сейчас виден на сервере — под каким бы адресом он ни был записан.
+pub fn on_server(addr: &str) -> bool {
+    crate::ident::account_of(addr).is_some_and(|id| {
+        let g = lock();
+        g.state == "online" && g.peers.contains_key(&id)
+    })
+}
+
+/// Известно, что устройство `dev` — телефон (прямых соединений у него нет).
+pub fn dev_is_phone(dev: &str) -> bool {
+    let g = lock();
+    g.peers.values().flat_map(|p| &p.devs).any(|d| d.dev == dev && d.form == proto::FORM_PHONE)
+}
+
+/// С какого устройства кадр звонка: сказал сервер; напрямую — написано в самом
+/// кадре (`said`, ключ отправителя уже проверен); старая версия не пишет —
+/// тогда это единственный компьютер контакта (телефон напрямую не ходит).
+fn call_dev(devs: &[DevInfo], relayed: Option<String>, said: &str) -> Option<String> {
+    if relayed.is_some() {
+        return relayed;
+    }
+    if !said.is_empty() && proto::valid_dev(said) {
+        return Some(said.to_string());
+    }
+    let mut pcs = devs.iter().filter(|d| d.form == proto::FORM_DESKTOP && !d.dev.is_empty());
+    match (pcs.next(), pcs.next()) {
+        (Some(d), None) => Some(d.dev.clone()),
+        _ => None,
+    }
+}
+
 /// Куда слать кадр `kind` контакту `addr`.
+#[derive(Debug, PartialEq)]
 pub enum Plan {
     /// как раньше: одно соединение (устройство выберет сервер или `to_dev`)
     Default,
@@ -244,7 +281,8 @@ pub fn plan(addr: &str, kind: &str) -> Plan {
     if target_dev().is_some() {
         return Plan::Default;
     }
-    let Some(id) = id_of(addr) else { return Plan::Default };
+    let Some(id) = crate::ident::account_of(addr) else { return Plan::Default };
+    let id = id.as_str();
     let mut g = lock();
     if !g.multi {
         return Plan::Default;
@@ -255,7 +293,9 @@ pub fn plan(addr: &str, kind: &str) -> Plan {
         if kind == "call-offer" {
             g.call_pins.remove(id);
         } else if let Some((dev, at)) = g.call_pins.get(id).cloned() {
-            if at.elapsed() < PIN_FOR && devs.contains(&dev) {
+            // устройство на миг пропало из списка (моргнула связь) — звонок всё
+            // равно с ним: закрепление не снимаем
+            if at.elapsed() < PIN_FOR && (devs.contains(&dev) || (!dev.is_empty() && !devs.is_empty())) {
                 if kind == "call-hangup" {
                     g.call_pins.remove(id);
                 } else if let Some(p) = g.call_pins.get_mut(id) {
@@ -264,6 +304,11 @@ pub fn plan(addr: &str, kind: &str) -> Plan {
                 return Plan::One(dev);
             }
             g.call_pins.remove(id);
+        }
+        // кадры звонка — через сервер, даже если есть прямой путь: собеседник
+        // должен знать, с какого нашего устройства звонок
+        if devs.len() == 1 && !devs[0].is_empty() {
+            return Plan::One(devs[0].clone());
         }
     }
     if devs.len() > 1 { Plan::All(devs) } else { Plan::Default }
@@ -289,7 +334,8 @@ pub fn note_out_frame(addr: &str, kind: &str, value: &serde_json::Value) {
     if target_dev().is_some() {
         return;
     }
-    let Some(id) = id_of(addr) else { return };
+    let Some(id) = crate::ident::account_of(addr) else { return };
+    let id = id.as_str();
     let ring = {
         let mut g = lock();
         if !g.multi {
@@ -318,10 +364,14 @@ pub fn note_out_frame(addr: &str, kind: &str, value: &serde_json::Value) {
     }
 }
 
-/// На звонок ответили: больше никому его не досылать.
+/// На звонок ответили или отклонили его: больше никому его не досылать. А
+/// сторож телефона (SafeDrop там закрыт) пусть замолчит: от своего компьютера
+/// он об этом не узнает.
 pub fn note_answered(addr: &str) {
-    if let Some(id) = id_of(addr) {
-        lock().out_calls.remove(id);
+    let Some(id) = crate::ident::account_of(addr) else { return };
+    let had = lock().out_calls.remove(&id).is_some();
+    if had {
+        let _ = ctl_send(&ToServer::Ring { to: id, state: proto::RING_DECLINE.into() });
     }
 }
 
@@ -369,7 +419,12 @@ async fn ring_declined(app: &AppHandle, from: &str) {
     }
     let addr = addr_of(from);
     unpin_call(&addr);
-    let _ = app.emit("safedrop-hangup", serde_json::json!({ "ip": addr, "from": "" }));
+    // страница знает контакт по его основному адресу (бывает прямой)
+    let shown = {
+        let st: tauri::State<'_, AppState> = app.state();
+        crate::ident::owner(&st, &addr).await
+    };
+    let _ = app.emit("safedrop-hangup", serde_json::json!({ "ip": shown, "from": "" }));
     // его другие устройства (ПК) ещё звонят — отбой и им
     let port = lock().sig_port;
     let nick = {
@@ -381,28 +436,39 @@ async fn ring_declined(app: &AppHandle, from: &str) {
     let _ = crate::signal::send_frame(&addr, port, v, false).await;
 }
 
-/// Звонок с контактом идёт с устройством, с которого пришёл текущий кадр.
-pub fn pin_call(addr: &str) {
-    let Some(id) = id_of(addr) else { return };
-    let Some(dev) = from_dev() else {
-        // пришёл напрямую, устройство неизвестно: прежнее закрепление (телефон)
-        // увело бы ответ не туда — кадры пойдут всем устройствам
-        lock().call_pins.remove(id);
-        return;
-    };
-    lock().call_pins.insert(id.to_string(), (dev, Instant::now()));
+fn frame_dev(g: &Shared, id: &str, said: &str) -> Option<String> {
+    let devs = g.peers.get(id).map(|p| p.devs.as_slice()).unwrap_or(&[]);
+    call_dev(devs, from_dev(), said)
+}
+
+/// Звонок с контактом идёт с устройством, с которого пришёл текущий кадр
+/// (`said` — устройство, названное в кадре).
+pub fn pin_call(addr: &str, said: &str) {
+    let Some(id) = crate::ident::account_of(addr) else { return };
+    let mut g = lock();
+    match frame_dev(&g, &id, said) {
+        Some(dev) => {
+            g.call_pins.insert(id, (dev, Instant::now()));
+        }
+        // устройство неизвестно: прежнее закрепление (телефон) увело бы ответ
+        // не туда — кадры пойдут всем устройствам
+        None => {
+            g.call_pins.remove(&id);
+        }
+    }
 }
 
 /// Кадр пришёл не с того устройства контакта, с которым идёт звонок.
-pub fn other_call_dev(addr: &str) -> bool {
-    let (Some(id), Some(dev)) = (id_of(addr), from_dev()) else { return false };
+pub fn other_call_dev(addr: &str, said: &str) -> bool {
+    let Some(id) = crate::ident::account_of(addr) else { return false };
     let g = lock();
-    matches!(g.call_pins.get(id), Some((pinned, at)) if *pinned != dev && at.elapsed() < PIN_FOR)
+    let Some(dev) = frame_dev(&g, &id, said) else { return false };
+    matches!(g.call_pins.get(&id), Some((pinned, at)) if *pinned != dev && at.elapsed() < PIN_FOR)
 }
 
 pub fn unpin_call(addr: &str) {
-    if let Some(id) = id_of(addr) {
-        lock().call_pins.remove(id);
+    if let Some(id) = crate::ident::account_of(addr) {
+        lock().call_pins.remove(&id);
     }
 }
 
@@ -491,7 +557,7 @@ fn url_host(host: &str) -> String {
 fn save(g: &Shared) {
     if let (Some(path), Ok(data)) = (&g.path, serde_json::to_string_pretty(&g.conf)) {
         let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, data).is_ok() {
+        if crate::secure::write(&tmp, data).is_ok() {
             let _ = std::fs::rename(&tmp, path);
         }
     }
@@ -499,7 +565,7 @@ fn save(g: &Shared) {
 
 pub fn init(app_dir: &Path) {
     let path = app_dir.join("server.json");
-    let mut conf = std::fs::read_to_string(&path)
+    let mut conf = crate::secure::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str::<ServerConf>(&s).ok())
         .unwrap_or_default();
@@ -1079,7 +1145,9 @@ async fn session(
         g.tx = None;
         g.peers.clear();
         g.siblings.clear();
-        g.call_pins.clear();
+        // call_pins остаются: разговор идёт мимо сервера и обрыв связи с ним
+        // переживает. Раньше после него отбой с телефона собеседника, где
+        // звонок просто не взяли, обрывал разговор с его компьютером.
         g.out_calls.clear();
         let had_pair = g.pair.take().is_some();
         g.turn = None;
@@ -1160,6 +1228,7 @@ pub async fn apply_presence(app: &AppHandle) {
                             detail: String::new(),
                             activity: Default::default(),
                             ips: vec![ip.clone()],
+                            hidden: false,
                             version: info.ver.clone(),
                         },
                     );
@@ -1180,6 +1249,52 @@ pub async fn apply_presence(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dev(d: &str, form: &str) -> DevInfo {
+        DevInfo { dev: d.into(), form: form.into(), ver: String::new() }
+    }
+
+    #[test]
+    fn call_device_is_known_on_a_direct_connection() {
+        let one = [dev("pc1", proto::FORM_DESKTOP), dev("ph1", proto::FORM_PHONE)];
+        // сервер сказал — верим ему, а не кадру
+        assert_eq!(call_dev(&one, Some("ph1".into()), "pc1").as_deref(), Some("ph1"));
+        // напрямую: устройство названо в кадре
+        assert_eq!(call_dev(&one, None, "pc1").as_deref(), Some("pc1"));
+        // старая версия не назвала: напрямую ходит только компьютер
+        assert_eq!(call_dev(&one, None, "").as_deref(), Some("pc1"));
+        let two = [dev("pc1", proto::FORM_DESKTOP), dev("pc2", proto::FORM_DESKTOP)];
+        assert_eq!(call_dev(&two, None, ""), None);
+    }
+
+    #[test]
+    fn call_stays_with_the_answering_device() {
+        let id = "c7".repeat(32);
+        let a = addr_of(&id);
+        let set = |devs: Vec<DevInfo>| {
+            let mut g = lock();
+            g.multi = true;
+            g.peers.insert(id.clone(), PeerInfo { id: id.clone(), name: String::new(), ver: String::new(), devs });
+        };
+        let (pc, ph) = (dev("aaaa1111aaaa1111", proto::FORM_DESKTOP), dev("bbbb2222bbbb2222", proto::FORM_PHONE));
+        set(vec![pc.clone(), ph.clone()]);
+        assert_eq!(plan(&a, "call-offer"), Plan::All(vec![pc.dev.clone(), ph.dev.clone()]));
+        pin_call(&a, &pc.dev);
+        assert!(other_call_dev(&a, &ph.dev));
+        assert!(!other_call_dev(&a, &pc.dev));
+        assert_eq!(plan(&a, "ice"), Plan::One(pc.dev.clone()));
+        // компьютер на миг пропал из списка сервера: звонок всё равно с ним
+        set(vec![ph.clone()]);
+        assert_eq!(plan(&a, "ice"), Plan::One(pc.dev.clone()));
+        assert!(other_call_dev(&a, &ph.dev));
+        // отбой уходит тому же устройству и закрывает звонок
+        // возврат в оборвавшийся звонок — тому же устройству, остальные не звонят
+        assert_eq!(plan(&a, "call-wait"), Plan::One(pc.dev.clone()));
+        assert_eq!(plan(&a, "call-resume"), Plan::One(pc.dev.clone()));
+        assert_eq!(plan(&a, "call-hangup"), Plan::One(pc.dev.clone()));
+        assert!(!other_call_dev(&a, &ph.dev));
+        lock().peers.remove(&id);
+    }
 
     #[test]
     fn relay_addresses() {

@@ -41,6 +41,15 @@ export const EN = {
 "Нет ответа": "No answer",
 "начал звонок": "started the call",
 "не отвечает": "isn't answering",
+"Звонок прервался": "The call was interrupted",
+"Завершить": "End",
+"Вернуться в звонок": "Return to call",
+"Вернуться в звонок не вышло": "Couldn't return to the call",
+"ещё в звонке": "is still in the call",
+"Осталось секунд": "Seconds left",
+"связь пропала, ждём": "connection lost, waiting",
+"связь пропала, ждём минуту": "connection lost, waiting for a minute",
+"связь не вернулась, звонок завершён": "connection did not come back, call ended",
 "не взял трубку": "didn't pick up",
 "больше не в звонке": "left the call",
 "Никто не ответил": "Nobody answered",
@@ -144,6 +153,8 @@ export const EN = {
 "Введи название": "Enter a name",
 "Ввод": "Input",
 "Вернуться к сообщениям": "Back to messages",
+"Вернуться в чат": "Back to chat",
+"Вернуться в чат (Esc)": "Back to chat (Esc)",
 "Вернуться к экрану": "Back to the screen",
 "Версия WebView2 здесь не умеет вырезать голоса звонка из системного звука демонстрации. Показать без звука? (Отмена → показать со звуком, но собеседников будет слышно в демонстрации — лучше наушники.)": "This WebView2 version can't cut call voices out of the screen share's system audio. Share without sound? (Cancel → share with sound, but others will hear the call in the share — headphones are better.)",
 "Весь звук заглушён": "All sound muted",
@@ -502,7 +513,6 @@ export const EN = {
 "Не удалось включить микрофон:": "Couldn't turn on the microphone:",
 "Не удалось воспроизвести видео (ошибка": "Couldn't play the video (error",
 "Не удалось воспроизвести:": "Couldn't play:",
-"Не удалось загрузить YouTube. Проверьте подключение к интернету.": "Couldn't load YouTube. Check your internet connection.",
 "Не удалось закрыть приложение:": "Couldn't close the app:",
 "Не удалось запустить воспроизведение голоса": "Couldn't start voice playback",
 "Не удалось импортировать тему:": "Couldn't import the theme:",
@@ -639,7 +649,14 @@ export const EN = {
 "Переслать сообщение": "Forward message",
 "Плавность гейта": "Gate smoothness",
 "Плагины установлены": "Plugins installed",
-"Плеер YouTube не ответил за 10 секунд.": "The YouTube player didn't respond in 10 seconds.",
+"Плеер YouTube не ответил за 10 секунд. Проверьте подключение к интернету.": "The YouTube player didn't respond in 10 seconds. Check your internet connection.",
+"Загрузить видео": "Load video",
+"Сделать доверенным": "Mark as trusted",
+"Убрать из доверенных": "Remove from trusted",
+"Контакт теперь доверенный": "The contact is now trusted",
+"Контакт больше не доверенный": "The contact is no longer trusted",
+"От доверенных файлы принимаются без вопроса (если автоприём включён), и только они видят, во что ты играешь": "Files from trusted contacts are accepted without asking (if auto-accept is on), and only they see what you are playing",
+"Сайт увидит твой IP-адрес": "The site will see your IP address",
 "Плеер закроется у всех участников звонка.": "The player will close for all call participants.",
 "Плей / пауза": "Play / pause",
 "Плейлист": "Playlist",
@@ -892,7 +909,13 @@ export const EN = {
 "Удалить все контакты": "Delete all contacts",
 "Удалить группу": "Delete group",
 "Удалить группу?": "Delete the group?",
-"Удалить контакт?": "Delete the contact?",
+"Удалить контакт": "Delete contact",
+"Контакт удалён": "Contact deleted",
+"Контакт не найден": "Contact not found",
+"Сначала заверши звонок с этим контактом": "End the call with this contact first",
+"Он пропадёт из списка, звёздочка и твоё имя для него сбросятся. Если он сам напишет или позвонит, контакт появится снова. Переписка на этом компьютере не стирается.": "They will disappear from the list, and the star and the name you gave them will be reset. If they write or call you, the contact comes back. The chat on this computer is not erased.",
+"Удалённый контакт можно вернуть: впиши его ник.": "To bring back a deleted contact, type their nickname.",
+"Это твоё же устройство: себя добавлять в контакты не нужно": "This is your own device: you do not need to add yourself",
 "Удалить сообщение?": "Delete the message?",
 "Удерживай кнопку, чтобы записать голосовое": "Hold the button to record a voice message",
 "Удерживать клавишу для разговора": "Hold a key to talk",
@@ -1077,6 +1100,20 @@ export const EN = {
 ". Сообщения идут напрямую или через твой сервер.": ". Messages go directly or through your server."
 };
 export const EN_PATTERNS = [
+[
+"^Удалить\\ контакт\\ «([\\s\\S]*?)»\\?$",
+"Delete the contact “{0}”?",
+[
+0
+]
+],
+[
+"^([\\s\\S]*?)\\ хочет\\ показать\\ тебе\\ экран$",
+"{0} wants to show you their screen",
+[
+0
+]
+],
 [
 "^Нашлось:\\ ([\\s\\S]*?)\\.\\ Поля:\\ ([\\s\\S]*?)\\.\\ Такая\\ тема\\ может\\ обращаться\\ к\\ чужим\\ серверам\\ \\(они\\ увидят\\ твой\\ IP\\ и\\ время\\ запуска\\)\\ или\\ прятать/подменять\\ кнопки\\.\\ «Применить\\ как\\ есть»\\ —\\ если\\ доверяешь\\ автору\\ темы\\.\\ «Отмена»\\ —\\ эти\\ куски\\ вырежутся,\\ остальное\\ оформление\\ импортируется\\.$",
 "Found: {0}. Fields: {1}. Such a theme may contact other servers (they'll see your IP and launch time) or hide/replace buttons. «Apply as is» — if you trust the theme's author. «Cancel» — these parts are cut out, the rest of the styling is imported.",

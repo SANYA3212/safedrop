@@ -174,6 +174,9 @@ struct PeerJson {
     name: String,
     #[serde(default)]
     nickname: String,
+    /// контакт удалён пользователем (см. Peer::hidden)
+    #[serde(default)]
+    hidden: bool,
 }
 
 fn contact_label(p: &PeerJson) -> (String, String) {
@@ -191,10 +194,46 @@ fn contact_label(p: &PeerJson) -> (String, String) {
     (format!("{base} ({})", p.ip), p.ip.clone())
 }
 
+/// Файл данных SafeDrop. Формат — в src-tauri/src/secure.rs: `SDENC1` + nonce +
+/// AES-256-GCM, ключ в `data.key` закрыт DPAPI (Проводник работает от того же
+/// пользователя). Файл без метки — старый, открытый.
+fn read_data(dir: &std::path::Path, name: &str) -> Option<Vec<u8>> {
+    use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+    let data = std::fs::read(dir.join(name)).ok()?;
+    let Some(sealed) = data.strip_prefix(b"SDENC1".as_slice()) else { return Some(data) };
+    let raw = ["data.key", "data.key.bak"].iter()
+        .find_map(|f| std::fs::read(dir.join(f)).ok().and_then(|b| unprotect(&b)))?;
+    let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &raw).ok()?);
+    let nonce = Nonce::try_assume_unique_for_key(sealed.get(..12)?).ok()?;
+    let mut body = sealed.get(12..)?.to_vec();
+    let len = key.open_in_place(nonce, Aad::empty(), &mut body).ok()?.len();
+    body.truncate(len);
+    Some(body)
+}
+
+/// Открыть ключ данных средствами Windows (без окон).
+fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::Security::Cryptography::{CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    // SAFETY: вход живёт до конца вызова; при успехе Windows вернула cbData байт,
+    // выделенных LocalAlloc, — копируем и освобождаем
+    unsafe {
+        CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
+        if out.pbData.is_null() {
+            return None;
+        }
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        let _ = LocalFree(Some(HLOCAL(out.pbData as *mut _)));
+        Some(v)
+    }
+}
+
 fn load_contacts() -> Vec<(String, String)> {
-    let path = app_data_dir().join("peers.json");
-    let data = std::fs::read_to_string(path).unwrap_or_default();
-    let mut peers: Vec<PeerJson> = serde_json::from_str(&data).unwrap_or_default();
+    let data = read_data(&app_data_dir(), "peers.json").unwrap_or_default();
+    let mut peers: Vec<PeerJson> = serde_json::from_slice(&data).unwrap_or_default();
+    peers.retain(|p| !p.hidden);
     peers.sort_by(|a, b| a.name.cmp(&b.name));
     peers.into_iter().take(30).map(|p| contact_label(&p)).collect()
 }
@@ -387,7 +426,8 @@ mod tests {
             dir.join("peers.json"),
             r#"[{"ip":"26.9.9.9","name":"Zed","nickname":""},
                 {"ip":"26.1.2.3","name":"Test-PC","nickname":"Tester"},
-                {"ip":"26.5.5.5","name":"","nickname":"NickOnly"}]"#,
+                {"ip":"26.5.5.5","name":"","nickname":"NickOnly"},
+                {"ip":"26.6.6.6","name":"Gone","hidden":true}]"#,
         )
         .unwrap();
         let list = load_contacts();
@@ -400,9 +440,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Настоящая папка данных, зашифрованная самим SafeDrop: путь в переменной
+    /// SAFEDROP_SEALED_DIR. Запуск: cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn reads_contacts_sealed_by_safedrop() {
+        let dir = std::path::PathBuf::from(std::env::var("SAFEDROP_SEALED_DIR").unwrap());
+        assert!(std::fs::read(dir.join("peers.json")).unwrap().starts_with(b"SDENC1"));
+        let list: Vec<PeerJson> = serde_json::from_slice(&read_data(&dir, "peers.json").unwrap()).unwrap();
+        assert!(!list.is_empty());
+    }
+
     #[test]
     fn contact_label_formats() {
-        let p = PeerJson { ip: "26.1.1.1".into(), name: "".into(), nickname: "".into() };
+        let p = PeerJson { ip: "26.1.1.1".into(), name: "".into(), nickname: "".into(), hidden: false };
         assert_eq!(contact_label(&p).0, " (26.1.1.1)".to_string());
     }
 

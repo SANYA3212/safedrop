@@ -139,7 +139,7 @@ Messages and files are encrypted with TLS 1.3, calls with WebRTC (DTLS-SRTP). Ea
 
 Updates are signed. SafeDrop won't install an update without a valid signature, no matter where the file came from.
 
-Everything is stored on your own computer in `%APPDATA%\safedrop`. The **Full app reset** button in **Settings → System** deletes it.
+Everything is stored on your own computer in `%APPDATA%\safedrop`. Chats, contacts, settings and the key are encrypted, and only your Windows account can open them. Received files in LoadDrop are not encrypted. The **Full app reset** button in **Settings → System** deletes it.
 
 ## Building from source
 
@@ -278,7 +278,7 @@ SafeDrop это бесплатная программа для Windows: пере
 
 Обновления подписаны. Без верной подписи SafeDrop обновление не поставит, откуда бы ни пришёл файл.
 
-Всё хранится у тебя на компьютере в `%APPDATA%\safedrop`. Кнопка **Полный сброс программы** в **Настройки → Система** всё это удаляет.
+Всё хранится у тебя на компьютере в `%APPDATA%\safedrop`. Чаты, контакты, настройки и ключ зашифрованы, и открыть их можно только под твоей учётной записью Windows. Полученные файлы лежат в LoadDrop без шифрования. Кнопка **Полный сброс программы** в **Настройки → Система** всё это удаляет.
 
 ## Сборка из исходников
 

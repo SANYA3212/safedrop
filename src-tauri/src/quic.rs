@@ -58,7 +58,13 @@ pub(crate) fn load_or_gen_cert(app_dir: &std::path::Path) -> Result<(Vec<u8>, Ve
         }
     }
     let cert = std::fs::read(&cert_path);
-    let key = std::fs::read(&key_path);
+    let key = crate::secure::read(&key_path);
+    // ключ есть, но не расшифровался: новый ключ сделал бы этот ПК чужим для друзей
+    if let Err(e) = &key {
+        if e.kind() == std::io::ErrorKind::InvalidData {
+            return Err(e.to_string());
+        }
+    }
     #[cfg(target_os = "linux")]
     for file in [&cert, &key] {
         if let Err(e) = file {
@@ -88,7 +94,7 @@ pub(crate) fn load_or_gen_cert(app_dir: &std::path::Path) -> Result<(Vec<u8>, Ve
     #[cfg(not(target_os = "linux"))]
     {
         std::fs::write(&cert_path, &cert_der).map_err(|e| e.to_string())?;
-        std::fs::write(&key_path, &key_der).map_err(|e| e.to_string())?;
+        crate::secure::write(&key_path, &key_der).map_err(|e| e.to_string())?;
     }
     Ok((cert_der, key_der))
 }
@@ -109,7 +115,7 @@ pub(crate) fn install_cert(app_dir: &std::path::Path, cert_der: &[u8], key_der: 
         std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, path).map_err(|e| e.to_string())
     };
-    put(&key_path, key_der)?;
+    put(&key_path, &crate::secure::encode(key_der).map_err(|e| e.to_string())?)?;
     put(&cert_path, cert_der)
 }
 
@@ -418,7 +424,7 @@ pub async fn send_frame_dual(
         }
     };
     // через сервер QUIC не ходит: только каналы TCP
-    if !udp_on || crate::relay::is_relay(ip) || cfg!(target_os = "android") {
+    if !udp_on || crate::relay::is_relay(ip) || crate::relay::on_server(ip) || cfg!(target_os = "android") {
         return crate::signal::send_frame(ip, sig_port, value, wait_reply).await;
     }
     match tokio::time::timeout(

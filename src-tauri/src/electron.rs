@@ -22,7 +22,7 @@ use crate::state::AppState;
 
 /// Все события, которые слушает интерфейс (`listen(...)` в app.js).
 const EVENTS: &[&str] = &[
-    "safedrop-call-answer", "safedrop-call-offer", "safedrop-cancelled", "safedrop-chat",
+    "safedrop-call-answer", "safedrop-call-offer", "safedrop-call-resume", "safedrop-call-wait", "safedrop-cancelled", "safedrop-chat",
     "safedrop-chat-ack", "safedrop-chat-changed", "safedrop-ctx-send", "safedrop-file-offer",
     "safedrop-groups", "safedrop-hangup", "safedrop-ice", "safedrop-key-changed",
     "safedrop-linux-update-available", "safedrop-peer-lost", "safedrop-peers", "safedrop-profile",

@@ -4,7 +4,9 @@ use std::fs;
 /// Записать файл целиком или не трогать вовсе: сначала во временный рядом,
 /// потом переименовать поверх. Обычная запись при сбое питания или падении
 /// оставляла обрезанный JSON — настройки и контакты молча сбрасывались.
+/// Содержимое шифруется (secure.rs): читать — через `secure::read`.
 pub fn write_atomic(path: &std::path::Path, data: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let data = crate::secure::encode(data.as_ref())?;
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -12,7 +14,7 @@ pub fn write_atomic(path: &std::path::Path, data: impl AsRef<[u8]>) -> std::io::
     {
         use std::io::Write;
         let mut f = fs::File::create(&tmp)?;
-        f.write_all(data.as_ref())?;
+        f.write_all(&data)?;
         f.sync_all()?;
     }
     // антивирус или поиск Windows могут ненадолго держать старый файл
@@ -49,7 +51,7 @@ pub fn app_dir() -> std::path::PathBuf {
 
 pub fn load_settings(state: &AppState) {
     let path = state.settings_path();
-    if let Ok(data) = fs::read_to_string(&path) {
+    if let Ok(data) = crate::secure::read_to_string(&path) {
         if let Ok(mut s) = serde_json::from_str::<Settings>(&data) {
             // an old or hand-edited file without a folder would save files
             // into the working directory
@@ -142,7 +144,7 @@ pub fn load_peers(state: &AppState) {
     use crate::state::Peer;
     use std::collections::HashMap;
     let path = state.peers_path();
-    if let Ok(data) = fs::read_to_string(&path) {
+    if let Ok(data) = crate::secure::read_to_string(&path) {
         if let Ok(list) = serde_json::from_str::<Vec<Peer>>(&data) {
             if let Ok(mut g) = state.peers.try_lock() {
                 *g = list.into_iter().map(|p| (p.ip.clone(), p)).collect::<HashMap<_, _>>();

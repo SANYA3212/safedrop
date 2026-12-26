@@ -7,7 +7,7 @@
 //!   * `media/<sha256>.<png|jpg|gif|webp>` — картинки как есть (байты), по
 //!     одному разу; в сообщении вместо них ссылка `sdmedia:<sha256>.<ext>`.
 //! Переписываются только изменившиеся чаты. В памяти ничего не поменялось:
-//! картинки там по-прежнему `data:`-ссылки.
+//! картинки там по-прежнему `data:`-ссылки. Все файлы шифруются (secure.rs).
 //! Старый `chats.json` читается и переносится (после этого он получает имя
 //! `chats.json.old`, но не удаляется).
 
@@ -117,12 +117,12 @@ fn parse_ref(s: &str) -> Option<(&str, &str)> {
 /// Записать файл через временный и замену.
 fn write_file_atomic(path: &Path, data: &[u8]) -> bool {
     let tmp = path.with_extension("tmp");
-    if fs::write(&tmp, data).is_err() {
+    if crate::secure::write(&tmp, data).is_err() {
         let _ = fs::remove_file(&tmp);
         return false;
     }
     if fs::rename(&tmp, path).is_err() {
-        let ok = fs::write(path, data).is_ok();
+        let ok = crate::secure::write(path, data).is_ok();
         let _ = fs::remove_file(&tmp);
         return ok;
     }
@@ -173,7 +173,7 @@ enum Resolved {
 }
 
 fn resolve_str(media: &Path, s: &str) -> Resolved {
-    resolve_with(media, s, |p| fs::read(p))
+    resolve_with(media, s, crate::secure::read)
 }
 
 /// Только `NotFound` означает «картинки нет»; любая другая ошибка чтения —
@@ -413,7 +413,7 @@ fn sort_rows(chats: &mut Chats) {
 }
 
 fn parse_chat_file(p: &Path) -> Option<ChatFile> {
-    fs::read(p).ok().and_then(|d| serde_json::from_slice::<ChatFile>(&d).ok())
+    crate::secure::read(p).ok().and_then(|d| serde_json::from_slice::<ChatFile>(&d).ok())
 }
 
 /// Прочитать все файлы чатов из `dir`. Нечитаемый файл переименовывается в
@@ -543,7 +543,7 @@ pub fn load(app_dir: &Path) -> Loaded {
 
     let legacy_exists = legacy.is_file();
     let legacy_map: Option<Chats> = if legacy_exists {
-        fs::read(&legacy).ok().and_then(|d| serde_json::from_slice::<Chats>(&d).ok())
+        crate::secure::read(&legacy).ok().and_then(|d| serde_json::from_slice::<Chats>(&d).ok())
     } else {
         None
     };
@@ -636,7 +636,7 @@ pub fn backup_legacy_format(app_dir: &Path, chats: &Chats) {
         return;
     }
     if let Ok(data) = serde_json::to_vec(chats) {
-        let _ = fs::write(&copy, data);
+        let _ = crate::secure::write(&copy, data);
     }
 }
 

@@ -16,6 +16,7 @@ mod own;
 mod pair;
 mod quic;
 mod relay;
+mod secure;
 mod settings;
 mod signal;
 mod state;
@@ -162,9 +163,15 @@ async fn add_peer(
 ) -> Result<Peer, String> {
     let ip = ip.trim().to_string();
     if ip.is_empty() { return Err("empty ip".into()); }
+    let port = state.settings.lock().await.sig_port;
+    if discovery::my_ips().contains(&ip) || tls::own_device(&ip, port).await == Some(true) {
+        return Err("Это твоё же устройство: себя добавлять в контакты не нужно".into());
+    }
     let mut g = state.peers.lock().await;
-    if let Some(existing) = g.get_mut(&ip) {
+    let known = g.values().find(|p| ident::addrs_of(p).contains(&ip)).map(|p| p.ip.clone());
+    if let Some(existing) = known.and_then(|key| g.get_mut(&key)) {
         if !name.trim().is_empty() { existing.rename(&name); }
+        if std::mem::take(&mut existing.hidden) { existing.trusted = true; } // вернули удалённого
         let p = existing.clone();
         drop(g);
         settings::persist_peers(&state);
@@ -176,7 +183,7 @@ async fn add_peer(
         trusted: true, online: false, ping_ms: None, last_seen: None,
         supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
         phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
-        ips: vec![ip.clone()],
+        ips: vec![ip.clone()], hidden: false,
         version: String::new(),
     };
     p.rename(&name);
@@ -211,9 +218,15 @@ async fn rename_peer(
 }
 
 #[tauri::command]
-async fn remove_peer(state: tauri::State<'_, AppState>, ip: String) -> Result<(), String> {
-    state.peers.lock().await.remove(&ip);
+async fn remove_peer(app: tauri::AppHandle, state: tauri::State<'_, AppState>, ip: String) -> Result<(), String> {
+    // запись не стирается, а скрывается: см. Peer::hidden
+    let peers: Vec<Peer> = {
+        let mut g = state.peers.lock().await;
+        g.get_mut(&ip).ok_or("Контакт не найден")?.hide();
+        g.values().cloned().collect()
+    };
     settings::persist_peers(&state);
+    let _ = app.emit("safedrop-peers", peers);
     Ok(())
 }
 
@@ -418,10 +431,25 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
         .into_iter()
         .filter(|(ip, _)| !mine.contains(ip))
         .collect();
+    // Свои устройства с тем же аккаунтом (телефон, второй ПК): адрес у них чужой,
+    // а ключ — наш. Проверяем до добавления, иначе в каждой новой сети
+    // появлялся бы ещё один контакт «сам себе».
+    let sig_port = state.settings.lock().await.sig_port;
+    let mut probes = tokio::task::JoinSet::new();
+    for (ip, _) in &live {
+        let ip = ip.clone();
+        probes.spawn(async move { let own = tls::own_device(&ip, sig_port).await; (ip, own) });
+    }
+    let mut own = std::collections::HashMap::new();
+    while let Some(r) = probes.join_next().await {
+        if let Ok((ip, verdict)) = r { own.insert(ip, verdict); }
+    }
+    let live: Vec<(String, u64)> = live.into_iter().filter(|(ip, _)| own.get(ip) != Some(&Some(true))).collect();
     {
         let mut g = state.peers.lock().await;
         // зачищаем ранее пролезшие свои адреса
         g.retain(|ip, _| !mine.contains(ip));
+        for (ip, _) in own.iter().filter(|(_, v)| **v == Some(true)) { ident::drop_own_addr(&mut g, ip); }
         let now = chrono::Local::now().format("%H:%M:%S").to_string();
         // Проба файлового порта короткая (450 мс) и иногда не успевает; контакт,
         // с которым только что был живой обмен, по одной неудачной пробе не гасим.
@@ -442,7 +470,8 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
                     p.online = true;
                     p.last_seen = Some(now.clone());
                 }
-            } else {
+            } else if own.get(ip).copied().flatten().is_some() {
+                // (не удалось выяснить, кто это, — новым контактом пока не считаем)
                 g.insert(ip.clone(), Peer {
                     ip: ip.clone(), name: ip.clone(), device: String::new(), nickname: String::new(),
                     avatar: String::new(), custom_avatar: String::new(),
@@ -450,7 +479,7 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
                     supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
                     ping_ms: Some(*ping), last_seen: Some(now.clone()),
                     phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
-                    ips: vec![ip.clone()],
+                    ips: vec![ip.clone()], hidden: false,
                     version: String::new(),
                 });
             }
@@ -1828,6 +1857,8 @@ async fn factory_reset(
         state.groups_path(),
         state.group_sync_path(),
         state.call_history_path(),
+        state.app_dir.join("peers.before-merge.json"),
+        state.app_dir.join("call-history.before-merge.json"),
         state.app_dir.join("rtc-debug.log"),
     ] {
         let _ = std::fs::remove_file(f);
@@ -1874,7 +1905,8 @@ async fn factory_reset(
     #[cfg(not(target_os = "linux"))]
     let _ = settings::apply_autostart(false);
     // ключи контактов забываем вместе с контактами; свой ключ остаётся,
-    // чтобы друзьям не пришлось заново подтверждать этот ПК
+    // чтобы друзьям не пришлось заново подтверждать этот ПК (и data.key,
+    // которым он зашифрован, — тоже)
     tls::clear_pins();
     // сервер SafeDrop (server.json) и его запомненный ключ
     relay::reset();
@@ -2945,12 +2977,20 @@ pub fn run() {
     linuxaudio::fix_appimage_gstreamer();
     let dir = settings::app_dir();
     let _ = std::fs::create_dir_all(&dir);
+    // ключ данных — до чтения любого файла
+    #[cfg(windows)]
+    if let Err(e) = secure::init(&dir) {
+        eprintln!("SafeDrop: {e}");
+        if !secure::ask_start_over(&dir) || secure::init(&dir).is_err() {
+            return;
+        }
+    }
     tls::init(&dir);
     relay::init(&dir);
     let st = AppState::new(dir);
     settings::load_settings(&st);
     settings::load_peers(&st);
-    if let Ok(data) = std::fs::read_to_string(st.call_history_path()) {
+    if let Ok(data) = secure::read_to_string(&st.call_history_path()) {
         if let Ok(mut rows) = serde_json::from_str::<Vec<CallRecord>>(&data) {
             if rows.len() > 300 { rows.drain(..rows.len() - 300); }
             if let Ok(mut history) = st.call_history.try_lock() { *history = rows; }
@@ -2965,12 +3005,12 @@ pub fn run() {
         }
     }
     // chats + groups loaded sync here
-    if let Ok(data) = std::fs::read_to_string(st.group_sync_path()) {
+    if let Ok(data) = secure::read_to_string(&st.group_sync_path()) {
         if let Ok(sync) = serde_json::from_str::<state::GroupSyncState>(&data) {
             if let Ok(mut g) = st.group_sync.try_lock() { *g = sync; }
         }
     }
-    if let Ok(data) = std::fs::read_to_string(st.groups_path()) {
+    if let Ok(data) = secure::read_to_string(&st.groups_path()) {
         if let Ok(v) = serde_json::from_str::<Vec<Group>>(&data) {
             if let Ok(mut g) = st.groups.try_lock() {
                 *g = v;
@@ -3106,6 +3146,8 @@ pub fn run() {
             if electron::active() {
                 electron::start(app.handle());
             }
+            // второй запуск сюда не доходит (single-instance), и писать ещё некому
+            secure::encrypt_existing(&app.state::<AppState>().app_dir);
             settings::init_chat_saver(app.handle());
             #[cfg(target_os = "linux")]
             if app.state::<AppState>().settings.try_lock().is_ok_and(|s| s.autostart) {

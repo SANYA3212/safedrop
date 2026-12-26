@@ -755,11 +755,14 @@ function renderMyAvatar() {
 }
 
 // ---------- contacts ----------
+// Удалённый контакт остаётся в peers с пометкой hidden (имена в группах, ключ),
+// но в списках его нет.
+function shownPeers() { return peers.filter((p) => !p.hidden); }
 function filteredPeers() {
   const q = ($("#peer-search").value || "").toLowerCase();
   // События приходят из HashMap без порядка, таймер — с другим порядком.
   // Сортируем копию, чтобы выделение и сам массив peers не менялись.
-  const list = peers.filter((p) => !q || [dispName(p), p.nickname, p.ip].some((s) => (s || "").toLowerCase().includes(q)))
+  const list = shownPeers().filter((p) => !q || [dispName(p), p.nickname, p.ip].some((s) => (s || "").toLowerCase().includes(q)))
     .sort((a, b) => Number(!!b.online) - Number(!!a.online) || Number(!!b.trusted) - Number(!!a.trusted)
       || dispName(a).localeCompare(dispName(b), "ru", { sensitivity: "base" }) || a.ip.localeCompare(b.ip));
   return tourPeer ? [tourPeer, ...list] : list;
@@ -807,14 +810,14 @@ function renderContacts() {
   if (deferUi(renderContacts)) return;
   const box = $("#contact-list");
   const list = filteredPeers();
-  const on = peers.filter((p) => p.online).length;
+  const all = shownPeers(), on = all.filter((p) => p.online).length;
   const labels = new Map(list.map((p) => [p.ip, typingLabel(p.ip)]));
-  const signature = JSON.stringify([peers.length, on, selectedIp, list.map((p) => [peerDisplay(p), unread[p.ip], labels.get(p.ip)])]);
+  const signature = JSON.stringify([all.length, on, selectedIp, list.map((p) => [peerDisplay(p), unread[p.ip], labels.get(p.ip)])]);
   if (signature === contactsSignature) return;
   contactsSignature = signature;
-  $("#cnt-online").textContent = peers.length ? `${on} в сети` : "";
+  $("#cnt-online").textContent = all.length ? `${on} в сети` : "";
   if (!list.length) {
-    box.innerHTML = peers.length ? `<div class="empty-hint">Ничего не найдено.</div>`
+    box.innerHTML = all.length ? `<div class="empty-hint">Ничего не найдено.</div>`
       : `<div class="empty-hint"><b>Пока пусто.</b><br>1. Нажми ${uiIcon("scan")} — автоскан сети Radmin добавит всех.<br>2. Или ${uiIcon("user-add")} и введи IP вручную (26.x.x.x).<br>Контакты сохраняются автоматически.</div>`;
     return;
   }
@@ -830,6 +833,7 @@ function renderContacts() {
       d.innerHTML = `<span class="ava"></span><div class="meta"></div><span class="unread hidden"></span><button class="c-edit" title="Переименовать" aria-label="Переименовать">${uiIcon("pen")}</button>`;
       d.onclick = () => selectPeer(p.ip);
       d.querySelector(".c-edit").onclick = (e) => { e.stopPropagation(); renamePeer(p.ip); };
+      if (!isMobileUi() && p.ip !== TOUR_IP) d.oncontextmenu = (e) => { e.preventDefault(); openPeerMenu(e, p.ip); };
     }
     d.className = "contact" + (p.ip === selectedIp ? " active" : "");
     const typingLabelText = labels.get(p.ip);
@@ -845,6 +849,7 @@ function renderContacts() {
 }
 function sel() { return tourPeer && selectedIp === TOUR_IP ? tourPeer : peers.find((p) => p.ip === selectedIp) || null; }
 async function selectPeer(ip) {
+  leaveFiles();
   if (curKey() !== ip) resetChatWindow();
   selectedIp = ip; selGroup = null; unread[ip] = 0;
   setReply(null);
@@ -1031,6 +1036,7 @@ function renderGroups() {
   }
 }
 async function selectGroup(id) {
+  leaveFiles();
   if (curKey() !== `g:${id}`) resetChatWindow();
   selGroup = id; selectedIp = null; unread[`g:${id}`] = 0;
   setReply(null);
@@ -1093,8 +1099,8 @@ function openGroupModal(g) {
   groupRows = peers.map((p) => {
     const had = peerAddrs(p).filter((a) => members.has(a));
     had.forEach((a) => members.delete(a));
-    return { ip: p.ip, ips: had, name: dispName(p), addr: showAddr(liveAddr(p)), online: !!p.online, ava: avaHTML(p, "sm"), was: !!had.length, on: !!had.length };
-  });
+    return { ip: p.ip, ips: had, name: dispName(p), addr: showAddr(liveAddr(p)), online: !!p.online, ava: avaHTML(p, "sm"), was: !!had.length, on: !!had.length, hidden: !!p.hidden };
+  }).filter((r) => !r.hidden || r.was);
   for (const ip of members) { // участники, которых нет в контактах
     groupRows.push({ ip, ips: [ip], name: showAddr(ip), addr: ip, unknown: true, ava: '<span class="ava sm off"><span>?</span></span>', was: true, on: true });
   }
@@ -1208,7 +1214,10 @@ function linkHTML(url) {
     return `<div class="yt" data-yt="${yt[1]}"><img src="https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg" loading="lazy" alt="" /><button><svg class="ic" viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M8,5v14l11-7z"/></svg></button></div><div><a class="chat-link" data-url="${safe}" href="#">${safe}</a></div>`;
   }
   if (/\.(mp4|webm|ogg)(\?[^ ]*)?$/i.test(url)) {
-    return `<video class="chat-vid" controls preload="metadata" src="${safe}"></video><div><a class="chat-link" data-url="${safe}" href="#">${safe}</a></div>`;
+    // видео с чужого сайта — только по клику: загрузка показывает сайту наш IP
+    const player = playingVid.has(url) ? vidLinkHTML(url)
+      : `<div class="vid-ask" data-vid="${safe}"><button><svg class="ic" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M8,5v14l11-7z"/></svg> ${esc(t("Загрузить видео"))}</button><small>${esc(t("Сайт увидит твой IP-адрес"))}</small></div>`;
+    return `${player}<div><a class="chat-link" data-url="${safe}" href="#">${safe}</a></div>`;
   }
   return `<a class="chat-link" data-url="${safe}" href="#">${safe}</a>`;
 }
@@ -1223,6 +1232,12 @@ document.addEventListener("click", (e) => {
     invoke("open_url", { url: a.dataset.url }).catch((err) => toast("" + err, true));
     return;
   }
+  const vid = e.target.closest(".vid-ask");
+  if (vid && vid.dataset.vid) {
+    playingVid.add(vid.dataset.vid);
+    vid.outerHTML = vidLinkHTML(vid.dataset.vid, true);
+    return;
+  }
   const t = e.target.closest(".yt");
   if (t && t.dataset.yt) {
     playingYt.add(t.dataset.yt);
@@ -1230,6 +1245,10 @@ document.addEventListener("click", (e) => {
   }
 });
 const playingYt = new Set(); // ютубы, которые уже смотрим — не сбрасывать
+const playingVid = new Set(); // видео по ссылкам, которые разрешили загрузить
+function vidLinkHTML(url, autoplay) {
+  return `<video class="chat-vid" controls preload="metadata"${autoplay ? " autoplay" : ""} src="${esc(url)}"></video>`;
+}
 function ytFrameHTML(id, autoplay) {
   return `<iframe class="yt-frame" src="https://www.youtube-nocookie.com/embed/${id}?autoplay=${autoplay ? 1 : 0}&rel=0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`;
 }
@@ -2125,7 +2144,7 @@ document.addEventListener("visibilitychange", markDirectChatRead);
 
 function openForwardPicker(message) {
   const entries = [
-    ...peers.map((peer) => ({ key: peer.ip, label: dispName(peer), group: false })),
+    ...shownPeers().map((peer) => ({ key: peer.ip, label: dispName(peer), group: false })),
     ...groups.map((group) => ({ key: group.id, label: group.name, group: true })),
   ];
   if (!entries.length) return toast("Нет контактов и групп для пересылки", true);
@@ -2263,6 +2282,31 @@ function closeMsgMenu() {
   $("#msg-menu")?.classList.add("hidden");
   openMenuId = null;
 }
+// показать меню у курсора, не вылезая за края окна
+function placeMenu(menu, e) {
+  menu.classList.remove("hidden");
+  const mw = menu.offsetWidth || 180, mh = menu.offsetHeight || 200;
+  let x = e.clientX + 4, y = e.clientY + 4;
+  if (x + mw > innerWidth - 8) x = e.clientX - mw - 4;
+  if (y + mh > innerHeight - 8) y = innerHeight - mh - 8;
+  if (y < 8) y = 8;
+  menu.style.left = x + "px"; menu.style.top = y + "px";
+}
+// правая кнопка на контакте
+function openPeerMenu(e, ip) {
+  const menu = $("#msg-menu"), p = peers.find((x) => x.ip === ip);
+  if (!menu || !p) return;
+  openMenuId = null;
+  menu.innerHTML = `<button data-act="trust" title="От доверенных файлы принимаются без вопроса (если автоприём включён), и только они видят, во что ты играешь">${p.trusted ? "Убрать из доверенных" : "Сделать доверенным"}</button>` +
+    `<button data-act="rename">Переименовать</button><button data-act="remove" class="danger">Удалить контакт</button>`;
+  placeMenu(menu, e);
+  menu.onclick = (ev) => {
+    const act = ev.target.closest("button[data-act]")?.dataset.act;
+    if (!act) return;
+    menu.classList.add("hidden");
+    if (act === "trust") toggleTrust(ip); else if (act === "remove") removePeer(ip); else renamePeer(ip);
+  };
+}
 function openMsgMenu(e, m) {
   const menu = $("#msg-menu");
   if (!menu) return;
@@ -2287,13 +2331,7 @@ function openMsgMenu(e, m) {
     `<button data-act="del" class="danger">Удалить</button>`,
   ].filter(Boolean).join("");
   menu.innerHTML = `<div class="mm-reacts">${reactRow}</div>${actions}`;
-  menu.classList.remove("hidden");
-  const mw = menu.offsetWidth || 180, mh = menu.offsetHeight || 200;
-  let x = e.clientX + 4, y = e.clientY + 4;
-  if (x + mw > innerWidth - 8) x = e.clientX - mw - 4;
-  if (y + mh > innerHeight - 8) y = innerHeight - mh - 8;
-  if (y < 8) y = 8;
-  menu.style.left = x + "px"; menu.style.top = y + "px";
+  placeMenu(menu, e);
   menu.onclick = (ev) => {
     const b = ev.target.closest("button[data-act]");
     if (!b) return;
@@ -3721,8 +3759,8 @@ function missedWhileBusy(ip, from, group) {
 function sweepRinging() {
   const now = Date.now();
   if (pendingOffer && now - pendingOffer.at >= RING_FOR) void closePendingOffer("missed", true);
-  if (currentCall && activeCallDirection === "outgoing" && callRingAt && !activeCallAnsweredAt && now - callRingAt >= RING_FOR) {
-    toast(`${callName(currentCall)} ${t("не отвечает")}`);
+  if (currentCall && activeCallDirection === "outgoing" && callRingAt && !activeCallAnsweredAt && now - callRingAt >= (callReturning ? 20000 : RING_FOR)) {
+    toast(callReturning ? t("Вернуться в звонок не вышло") : `${callName(currentCall)} ${t("не отвечает")}`);
     playCallLeaveSound(); hangup();
   }
   const call = groupCall;
@@ -3759,6 +3797,12 @@ let iceOutBuf = [], iceInBuf = []; // кандидаты, пришедшие р�
 // или кандидат обогнал само предложение (через сервер кадры идут разными
 // каналами). Без них TURN не пустит пакеты собеседника: напрямую соединение
 // находилось и по встречным проверкам, через сервер — нет. Ждут до минуты.
+// показ остановили, пока он ждал разрешения: открывать его уже незачем
+const endedShares = new Set();
+function noteEndedShare(id) {
+  endedShares.add(id);
+  if (endedShares.size > 64) endedShares.delete(endedShares.values().next().value);
+}
 const earlyIce = {};
 function earlyIcePush(key, cand) {
   const now = Date.now();
@@ -3789,6 +3833,133 @@ async function flushInIce() {
   }
   iceInBuf = rest;
 }
+// ---------- возврат в оборвавшийся звонок (один на один) ----------
+// Собеседник вылетел или пропала связь: звонок не завершаем, а минуту держим и
+// раз в 3 с говорим ему об этом (`call-wait`). Если SafeDrop у него запущен
+// заново, он видит «Вернуться в звонок»; если звонок у него ещё открыт —
+// соединение восстанавливается само. Отбой завершает звонок сразу, как обычно.
+const CALL_HOLD = 60000;
+let callId = "", callLinked = false; // номер звонка; голос уже соединялся
+let callLead = false, callOfferAt = 0; // пересоединяет один из двоих — кто звонил или вернулся
+let callReturning = false; // вернулись после вылета, ждём ответа
+let callLost = null; // { at, until, timer }
+let recentIce = []; // кандидаты могут обогнать сам кадр возврата
+let returnOffer = null; // нас ждут в звонке: { ip, call, until, seen }
+const endedCalls = new Set();
+function noteEndedCall(id) {
+  if (!id) return;
+  endedCalls.add(id);
+  if (endedCalls.size > 64) endedCalls.delete(endedCalls.values().next().value);
+}
+function sendHangup(ip) {
+  return invoke("sig_send", { peerIp: ip, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
+}
+function sendCallWait(ip, left) {
+  invoke("sig_send", { peerIp: ip, payload: { kind: "call-wait", from: myNick(), call: callId, left } }).catch(() => {});
+}
+function holdCall() {
+  if (!currentCall || callLost || !activeCallAnsweredAt) return;
+  const now = Date.now();
+  callLost = { at: now, until: now + CALL_HOLD, timer: setInterval(holdTick, 3000) };
+  playCallLeaveSound();
+  toast(`${esc(callName(currentCall))}: ${t("связь пропала, ждём минуту")}`);
+  renderCallStage();
+  holdTick();
+}
+function holdTick() {
+  if (!callLost || !currentCall) return;
+  if (pc?.connectionState === "connected") return releaseCall();
+  const left = callLost.until - Date.now();
+  if (left <= 0) {
+    toast(`${esc(callName(currentCall))}: ${t("связь не вернулась, звонок завершён")}`);
+    playCallLeaveSound(); hangup();
+    return;
+  }
+  if (callId) sendCallWait(currentCall, Math.ceil(left / 1000));
+}
+function releaseCall() {
+  if (!callLost) return;
+  clearInterval(callLost.timer); callLost = null;
+  renderCallStage();
+}
+function heldLabel(ip) { return callLost && currentCall === ip ? t("связь пропала, ждём") : ""; }
+function rebuildPC(ip) {
+  const old = pc; pc = null;
+  if (old) { old.onconnectionstatechange = old.onicecandidate = old.ontrack = null; try { old.close(); } catch {} }
+  dropRemoteVoice(ip); void closeScreensForPeer(ip);
+  iceInBuf = [];
+  return ensurePC(ip);
+}
+async function sendResume(ip) {
+  const c = pc;
+  callOfferAt = Date.now();
+  const offer = localDesc(await c.createOffer());
+  if (pc !== c) return;
+  await c.setLocalDescription(offer);
+  await invoke("sig_send", { peerIp: ip, payload: { kind: "call-resume", from: myNick(), sdp: JSON.stringify(offer), call: callId } });
+}
+async function answerResume(ip, sdp) {
+  const c = rebuildPC(ip);
+  callLead = false;
+  try {
+    await c.setRemoteDescription(linuxVoiceOffer(remoteDesc(sdp)));
+    // чужие (от прошлого соединения) кандидаты браузер отклонит сам
+    for (const x of recentIce) { try { await c.addIceCandidate(JSON.parse(x)); } catch {} }
+    if (pc !== c) return;
+    await flushInIce();
+    const ans = localDesc(await c.createAnswer());
+    await c.setLocalDescription(ans);
+    if (pc !== c) return;
+    await invoke("sig_send", { peerIp: ip, payload: { kind: "call-answer", from: myNick(), sdp: JSON.stringify(ans) } });
+  } catch (e) { console.warn("call resume", e); }
+}
+function onCallWait({ ip, call, left }) {
+  if (!ip || !call) return;
+  if (currentCall === ip && callId === call) {
+    // звонок открыт у обоих, пропало только соединение
+    if (callLead) {
+      if (Date.now() - callOfferAt > 10000 && activeCallAnsweredAt) { rebuildPC(ip); sendResume(ip).catch((e) => console.warn("call resume", e)); }
+    } else if (!callLost) sendCallWait(ip, Math.ceil(CALL_HOLD / 1000));
+    return;
+  }
+  if (endedCalls.has(call)) { sendHangup(ip); return; } // сами положили трубку, отбой не дошёл
+  if (inVoice() || pendingOffer || callSetupPeer || !(left > 0)) return;
+  const fresh = returnOffer?.call !== call;
+  returnOffer = { ip, call, until: Date.now() + left * 1000, seen: Date.now() };
+  if (!fresh) return;
+  $("#rc-text").textContent = `${callName(ip)} ${t("ещё в звонке")}`;
+  $("#return-modal").classList.remove("hidden");
+  returnTick(); playNotifySound(); pingHidden();
+}
+function hideReturn() { returnOffer = null; $("#return-modal").classList.add("hidden"); }
+function returnTick() {
+  if (!returnOffer) return;
+  const left = Math.ceil((returnOffer.until - Date.now()) / 1000);
+  if (left <= 0 || Date.now() - returnOffer.seen > 15000 || inVoice() || pendingOffer || callSetupPeer) return hideReturn();
+  $("#rc-left").textContent = `${t("Осталось секунд")}: ${left}`;
+}
+setInterval(returnTick, 1000);
+async function returnToCall() {
+  const r = returnOffer; hideReturn();
+  if (!r || currentCall || groupCall || pendingOffer || callSetupPeer || noRtc()) return;
+  const ip = r.ip;
+  callSetupPeer = ip;
+  try { await startMic(); } catch (e) { callSetupPeer = null; micFailed(e); return; }
+  activeCallStartedAt = Date.now(); activeCallDirection = "outgoing"; activeCallAnsweredAt = 0;
+  callId = r.call; callLead = callReturning = true; callLinked = false;
+  try {
+    ensurePC(ip);
+    showCallUI(ip);
+    if (selectedIp !== ip) await selectPeer(ip);
+    await sendResume(ip);
+  } catch (e) { toast(t("Вернуться в звонок не вышло"), true); console.warn("call return", e); if (currentCall) hangup(); }
+  finally { callSetupPeer = null; }
+}
+$("#rc-return").onclick = returnToCall;
+$("#rc-end").onclick = () => {
+  const r = returnOffer; hideReturn();
+  if (r) { noteEndedCall(r.call); sendHangup(r.ip); }
+};
 function ensurePC(peerIp) {
   if (pc) return pc;
   pc = new RTCPeerConnection(rtcConfig(peerIp));
@@ -3798,9 +3969,14 @@ function ensurePC(peerIp) {
     else iceOutBuf.push({ peerIp, cand: e.candidate }); // уйдут при showCallUI
   };
   pc.ontrack = (e) => { attachRemoteVoice(peerIp, e.streams?.[0] || new MediaStream([e.track])); };
+  const own = pc;
   pc.onconnectionstatechange = () => {
-    const st = pc?.connectionState;
-    if (st === "failed") toast(srvIce.mode === "server" ? "Звонок через сервер не соединился — проверь, открыты ли на сервере UDP-порты TURN" : "Прямое соединение не установилось — проверь Radmin и firewall", true);
+    if (pc !== own) return;
+    const st = own.connectionState;
+    if (st === "connected") { callLinked = true; callReturning = false; releaseCall(); }
+    if (st === "disconnected") setTimeout(() => { if (pc === own && own.connectionState !== "connected") holdCall(); }, 4000);
+    if (st === "failed" && callLinked) holdCall();
+    else if (st === "failed") toast(srvIce.mode === "server" ? "Звонок через сервер не соединился — проверь, открыты ли на сервере UDP-порты TURN" : "Прямое соединение не установилось — проверь Radmin и firewall", true);
     if (st === "connected") { toast("Голосовое соединение установлено <svg class='ic' viewBox='0 0 24 24'><path d='M9,16.17,4.83,12l-1.42,1.41L9,19,21,7l-1.41-1.41Z'/></svg>"); }
   };
   const audioStream = micTrackStream();
@@ -3821,6 +3997,7 @@ function hideCallUI() {
   if (endedPeer && activeCallStartedAt) {
     // исходящий без ответа — «без ответа», а не состоявшийся звонок
     const status = activeCallAnsweredAt ? "completed" : callDeclined ? "declined" : "unanswered";
+    if (callLost && activeCallAnsweredAt) activeCallAnsweredAt += Date.now() - callLost.at; // ожидание — не разговор
     saveCallRecord({ direction: activeCallDirection, peer: endedPeer, status, startedAt: activeCallStartedAt, durationFrom: activeCallAnsweredAt });
     activeCallStartedAt = activeCallAnsweredAt = 0;
   }
@@ -3828,6 +4005,9 @@ function hideCallUI() {
     dropRemoteVoice(endedPeer);
     void closeScreensForPeer(endedPeer);
   }
+  if (callLost) clearInterval(callLost.timer);
+  noteEndedCall(callId);
+  callLost = null; callId = ""; callLinked = callLead = callReturning = false; recentIce = [];
   currentCall = null; clearInterval(callTimer); ringbackStop(); ringbackStop();
   try { wtEndCall(); } catch (e) { console.error("watch end", e); }
   iceOutBuf = []; iceInBuf = [];
@@ -4189,19 +4369,20 @@ async function startCall(peerIp) {
   callSetupPeer = peerIp;
   activeCallStartedAt = Date.now(); activeCallDirection = "outgoing"; activeCallAnsweredAt = 0;
   try { await startMic(); } catch (e) { callSetupPeer = null; activeCallStartedAt = 0; micFailed(e); return; }
+  callId = crypto.randomUUID(); callLead = true; callLinked = false; callOfferAt = Date.now();
   try {
     ensurePC(peerIp);
     const offer = localDesc(await pc.createOffer());
     await pc.setLocalDescription(offer);
     showCallUI(peerIp);
     ringbackStart();
-    await invoke("sig_send", { peerIp, payload: { kind: "call-offer", from: profile.nickname || settings.device_name, sdp: JSON.stringify(offer) } });
+    await invoke("sig_send", { peerIp, payload: { kind: "call-offer", from: profile.nickname || settings.device_name, sdp: JSON.stringify(offer), call: callId } });
   } catch (e) { toast("Звонок не вышел: " + e, true); hideCallUI(); }
   finally { callSetupPeer = null; }
 }
 async function acceptCall() {
   if (!pendingOffer || currentCall || groupCall || callSetupPeer) return;
-  const { ip, sdp } = pendingOffer; pendingOffer = null;
+  const { ip, sdp, call } = pendingOffer; pendingOffer = null;
   activeCallStartedAt = activeCallAnsweredAt = Date.now(); activeCallDirection = "incoming";
   callSetupPeer = ip;
   $("#call-modal").classList.add("hidden"); ringbackStop();
@@ -4217,6 +4398,7 @@ async function acceptCall() {
     requestMic();
     return;
   }
+  callId = call || ""; callLead = callLinked = false;
   try {
     ensurePC(ip);
     await pc.setRemoteDescription(linuxVoiceOffer(remoteDesc(sdp)));
@@ -4233,7 +4415,8 @@ async function hangup(peerIp = currentCall) {
   ringbackStop();
   const target = peerIp;
   hideCallUI();
-  if (target) invoke("sig_send", { peerIp: target, payload: { kind: "call-hangup", from: myNick() } }).catch(() => {});
+  // закрываем программу — дождаться отправки: иначе собеседник минуту ждал бы нас
+  if (target) await Promise.race([sendHangup(target), new Promise((r) => setTimeout(r, 1500))]);
 }
 
 // ---------- contact picker (для отправки из проводника) ----------
@@ -4241,8 +4424,8 @@ function openPicker(file) {
   pendingFile = file;
   $("#pick-file").textContent = fileName(file);
   const box = $("#pick-list"); box.innerHTML = "";
-  if (!peers.length) box.innerHTML = `<div class="empty-hint">Нет контактов — добавь через <svg class="ic" viewBox="0 0 24 24"><path d="M19,11H13V5a1,1,0,0,0-2,0v6H5a1,1,0,0,0,0,2h6v6a1,1,0,0,0,2,0V13h6a1,1,0,0,0,0-2Z"/></svg> или <svg class="ic" viewBox="0 0 24 24"><circle cx="10" cy="10" r="8"/><path d="M21.71,21.71a1,1,0,0,1-1.42,0L15.61,17A8.67,8.67,0,0,0,17,15.61l4.68,4.68A1,1,0,0,1,21.71,21.71Z"/></svg>.</div>`;
-  for (const p of peers) {
+  if (!shownPeers().length) box.innerHTML = `<div class="empty-hint">Нет контактов — добавь через <svg class="ic" viewBox="0 0 24 24"><path d="M19,11H13V5a1,1,0,0,0-2,0v6H5a1,1,0,0,0,0,2h6v6a1,1,0,0,0,2,0V13h6a1,1,0,0,0,0-2Z"/></svg> или <svg class="ic" viewBox="0 0 24 24"><circle cx="10" cy="10" r="8"/><path d="M21.71,21.71a1,1,0,0,1-1.42,0L15.61,17A8.67,8.67,0,0,0,17,15.61l4.68,4.68A1,1,0,0,1,21.71,21.71Z"/></svg>.</div>`;
+  for (const p of shownPeers()) {
     const d = document.createElement("div");
     d.className = "pick-row";
     d.innerHTML = `${avaHTML(p, "sm")}<div><b>${esc(dispName(p))}</b><div class="muted">${esc(showAddr(liveAddr(p)))} · ${p.online ? "в сети" : "не в сети"}</div></div>`;
@@ -4428,8 +4611,8 @@ function duckUpdate(force) {
     duck.offTimer = setTimeout(() => { duck.offTimer = null; if (!duckWanted()) { duck.on = false; duckApply(); } }, force ? 0 : 700);
   }
 }
-function tileHTML({ key, ava, name, sub, mic, off, screen, onwatch }) {
-  return `<div class="vtile${off ? " off" : ""}" data-spk="${esc(key)}">${ava}<b>${esc(name)}</b><small>${esc(sub)}</small><span class="mic-ic">${mic}</span>${screen || ""}${onwatch || ""}</div>`;
+function tileHTML({ key, ava, name, sub, act, mic, off, screen, onwatch }) {
+  return `<div class="vtile${off ? " off" : ""}" data-spk="${esc(key)}">${ava}<b>${esc(name)}</b><small>${esc(sub)}</small>${act ? `<small class="act-line" title="${esc(act.name)}">${activityHTML(act)}</small>` : ""}<span class="mic-ic">${mic}</span>${screen || ""}${onwatch || ""}</div>`;
 }
 function renderCallStage() {
   const box = $("#call-stage"); if (!box) return;
@@ -4442,12 +4625,12 @@ function renderCallStage() {
   box.appendChild(me.firstChild);
   const addPeer = (ip) => {
     const p = peers.find((x) => x.ip === ip);
-    const state = currentCall === ip ? "" : groupMemberLabel(ip);
+    const state = currentCall === ip ? heldLabel(ip) : groupMemberLabel(ip);
     const alive = !state;
     // он сейчас показывает экран (мы смотрим) — видно прямо на его плитке
     const sharing = Object.values(views).some((v) => v.ip === ip);
     const d = document.createElement("div");
-    d.innerHTML = tileHTML({ key: ip, ava: avaHTML(p || { name: ip, ip, online: alive }, "lg"), name: p ? dispName(p) : ip, sub: alive ? (sharing ? `показывает экран · ${p?.ping_ms ?? "?"} мс` : `в звонке · ${p?.ping_ms ?? "?"} мс`) : state, mic: '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><path d="M16.5,12a4.5,4.5,0,0,0-2.5-4v8A4.5,4.5,0,0,0,16.5,12Z"/><path d="M14,3.23v2.06a7,7,0,0,1,0,13.42v2.06a9,9,0,0,0,0-17.54Z"/></svg>', off: !alive });
+    d.innerHTML = tileHTML({ key: ip, act: activityOf(p), ava: avaHTML(p || { name: ip, ip, online: alive }, "lg"), name: p ? dispName(p) : ip, sub: alive ? (sharing ? `показывает экран · ${p?.ping_ms ?? "?"} мс` : `в звонке · ${p?.ping_ms ?? "?"} мс`) : state, mic: '<svg class="ic" viewBox="0 0 24 24"><path d="M3,9v6h4l5,5V4L7,9Z"/><path d="M16.5,12a4.5,4.5,0,0,0-2.5-4v8A4.5,4.5,0,0,0,16.5,12Z"/><path d="M14,3.23v2.06a7,7,0,0,1,0,13.42v2.06a9,9,0,0,0,0-17.54Z"/></svg>', off: !alive });
     box.appendChild(d.firstChild);
   };
   if (currentCall) addPeer(currentCall);
@@ -4495,10 +4678,10 @@ function renderLiveGroupStage() {
     liveStageSignature = ""; return;
   }
   const people = live.members.map((ip) => ({ ip, p: peers.find((x) => x.ip === ip) }));
-  const signature = JSON.stringify([g.id, people.map(({ ip, p }) => [ip, p && dispName(p), p && dispAva(p), p?.online])]);
+  const signature = JSON.stringify([g.id, people.map(({ ip, p }) => [ip, p && dispName(p), p && dispAva(p), p?.online, activityOf(p), playTime(activityOf(p))])]);
   if (signature !== liveStageSignature) {
     liveStageSignature = signature;
-    box.innerHTML = people.map(({ ip, p }) => tileHTML({ key: ip, ava: avaHTML(p || { name: ip, ip, online: true }, "lg"), name: p ? dispName(p) : showAddr(ip), sub: "в звонке", mic: "", off: false })).join("")
+    box.innerHTML = people.map(({ ip, p }) => tileHTML({ key: ip, act: activityOf(p), ava: avaHTML(p || { name: ip, ip, online: true }, "lg"), name: p ? dispName(p) : showAddr(ip), sub: "в звонке", mic: "", off: false })).join("")
       + `<div class="live-join"><button class="pill-btn live-call">${CALL_IC} <span>Присоединиться</span></button></div>`;
     box.querySelector(".live-join button").onclick = () => joinLiveGroupCall(g.id);
   }
@@ -4536,7 +4719,21 @@ function switchSeg(name) {
     updateChatBottomButton();
   });
 }
-$("#btn-files-pane").onclick = () => switchSeg($("#files-pane").classList.contains("hidden") ? "files" : "chat");
+const filesOpen = () => !$("#files-pane").classList.contains("hidden");
+$("#btn-files-pane").onclick = () => switchSeg(filesOpen() ? "chat" : "files");
+// Кнопка «Файлы и передачи» стоит в поле ввода и прячется вместе с чатом,
+// поэтому у экрана файлов свой выход: кнопка, Esc или выбор чата в списке.
+function leaveFiles() { if (filesOpen()) switchSeg("chat"); }
+$("#btn-files-back").onclick = leaveFiles;
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !filesOpen()) return;
+  if (!$("#call-panel").classList.contains("hidden") || !$("#chat-searchbar").classList.contains("hidden")) return;
+  // Кнопку что-то закрывает (настройки, звонок, окно) — Esc относится к нему.
+  const r = $("#btn-files-back").getBoundingClientRect();
+  if (!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("#btn-files-back")) return;
+  e.preventDefault(); e.stopPropagation();
+  leaveFiles();
+}, true);
 function updateVoiceBar() {
   try { updateScreenBtn(); } catch {}
   const bar = $("#voice-bar"); if (!bar) return;
@@ -4668,18 +4865,18 @@ function renderCallScreenStage() {
       const p = callPeerByIp(m);
       const nm = p ? dispName(p) : m;
       if (!match(nm)) continue;
-      people.push({ key: m, name: nm, ava: callAvatarHTML(p, nm), muted: false, state: groupMemberLabel(m) });
+      people.push({ key: m, name: nm, ava: callAvatarHTML(p, nm), muted: false, state: groupMemberLabel(m), act: activityOf(p) });
     }
   } else if (currentCall) {
     const p = callPeerByIp(currentCall);
     const nm = p ? dispName(p) : currentCall;
-    if (match(nm)) people.push({ key: currentCall, name: nm, ava: callAvatarHTML(p, nm), muted: false });
+    if (match(nm)) people.push({ key: currentCall, name: nm, ava: callAvatarHTML(p, nm), muted: false, state: heldLabel(currentCall), act: activityOf(p) });
   }
   for (const person of people) {
     const tile = document.createElement("div");
     tile.className = "cs-person" + (person.state ? " not-in" : "");
     tile.dataset.spk = person.key;
-    tile.innerHTML = `${person.ava}<b>${esc(person.name)}</b>${person.state ? `<small class="cs-state">${esc(person.state)}</small>` : ""}${person.muted ? `<span class="cs-mic">${uiIcon("mic-off", "")}</span>` : ""}`;
+    tile.innerHTML = `${person.ava}<b>${esc(person.name)}</b>${person.state ? `<small class="cs-state">${esc(person.state)}</small>` : ""}${person.act ? `<small class="cs-state act-line" title="${esc(person.act.name)}">${activityHTML(person.act)}</small>` : ""}${person.muted ? `<span class="cs-mic">${uiIcon("mic-off", "")}</span>` : ""}`;
     peopleBox.appendChild(tile);
   }
   box.classList.toggle("single", !shares.length && people.length === 1);
@@ -5596,7 +5793,37 @@ $("#btn-share-dbg").onclick = () => {
   }
   showHelp("Диагностика экранов", `<div class="muted left">${lines.map((l) => esc(l)).join("<br>")}<br><br>Если плитки висят — пришли скрин этого окна.</div>`);
 };
-async function acceptScreenView({ ip, sdp, share_id, label, call_id }) {
+// Показ открывается сам только от участника нашего звонка. Предложение может
+// обогнать вход в звонок, поэтому немного ждём. Показ без звонка (выбран контакт
+// или группа) — с вопросом; незнакомцу, которому мы не писали, не отвечаем.
+const screenAsks = new Set();
+const SCREEN_WAIT_MS = 20000;
+async function screenAllowed({ ip, call_id, share_id }) {
+  if (callHasIp(ip) || views[share_id]?.ip === ip) return true;
+  if (call_id) {
+    const until = Date.now() + SCREEN_WAIT_MS;
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 250));
+      if (callHasIp(ip)) return true;
+    }
+    return false;
+  }
+  const keys = [ip, ...groups.filter((g) => g.members?.includes(ip)).map((g) => "g:" + g.id)];
+  let known = false;
+  for (const k of keys) { // неоткрытые чаты в окно не загружены — спрашиваем ядро
+    const rows = chats[k] || await invoke("get_chat", { peerIp: k }).catch(() => []);
+    if (rows.some((m) => m.from_me)) { known = true; break; }
+  }
+  if (!known) return false;
+  if (screenAsks.size || confirmRes) return false; // одно окно за раз, чужой вопрос не перебиваем
+  screenAsks.add(share_id);
+  try {
+    return await askConfirm(`${callName(ip)} хочет показать тебе экран`, "", "Смотреть");
+  } finally { screenAsks.delete(share_id); }
+}
+async function acceptScreenView(offer) {
+  if (!await screenAllowed(offer) || endedShares.has(offer.share_id)) return;
+  const { ip, sdp, share_id, label, call_id } = offer;
   const had = views[share_id];
   if (had) {
     // тот же показ заново от того же человека (связь пропадала) — старый просмотр меняем на новый
@@ -6156,9 +6383,12 @@ async function doScan() {
 }
 $("#btn-scan").onclick = doScan;
 async function addPeerDlg() {
-  const ip = await askPrompt("IP контакта (Radmin)", "", "например 26.1.2.3"); if (!ip?.trim()) return;
-  const name = await askPrompt("Имя контакта", "", "можно пустым") || "";
-  try { await invoke("add_peer", { ip: ip.trim(), name }); peers = await invoke("get_peers"); renderAll(); quietCtxRefresh(); selectPeer(ip.trim()); toast("Контакт добавлен, запрашиваю его профиль…"); }
+  const removed = peers.filter((p) => p.hidden);
+  const typed = (await askPrompt("IP контакта (Radmin)", "", "например 26.1.2.3", { hint: removed.length ? "Удалённый контакт можно вернуть: впиши его ник." : "" }))?.trim(); if (!typed) return;
+  const back = removed.find((p) => dispName(p).trim().toLowerCase() === typed.toLowerCase());
+  const ip = back ? back.ip : typed;
+  const name = back ? "" : await askPrompt("Имя контакта", "", "можно пустым") || "";
+  try { const added = await invoke("add_peer", { ip, name }); peers = await invoke("get_peers"); renderAll(); quietCtxRefresh(); selectPeer(added?.ip || ip); toast("Контакт добавлен, запрашиваю его профиль…"); }
   catch (e) { toast("" + e, true); }
 }
 $("#btn-add").onclick = addPeerDlg;
@@ -6306,11 +6536,15 @@ async function renamePeer(ip) {
 }
 $("#rc-rename").onclick = renameSel;
 $("#rc-avatar-btn").onclick = pickPeerAvatar;
-async function toggleTrustSel() {
-  if (!selectedIp) return;
-  try { await invoke("toggle_trust", { ip: selectedIp }); peers = await invoke("get_peers"); renderAll(); }
-  catch (e) { toast("" + e, true); }
+async function toggleTrust(ip) {
+  if (!ip) return;
+  try {
+    const on = await invoke("toggle_trust", { ip });
+    peers = await invoke("get_peers"); renderAll();
+    toast(on ? "Контакт теперь доверенный" : "Контакт больше не доверенный");
+  } catch (e) { toast("" + e, true); }
 }
+function toggleTrustSel() { return toggleTrust(selectedIp); }
 $("#rc-trust").onclick = toggleTrustSel;
 let confirmRes = null;
 function askConfirm(title, body, okText = "Да") {
@@ -6318,6 +6552,7 @@ function askConfirm(title, body, okText = "Да") {
   $("#confirm-body").textContent = body || "";
   $("#confirm-ok").textContent = okText;
   $("#confirm-modal").classList.remove("hidden");
+  confirmRes?.(false); // прошлый вопрос вытеснен этим — считаем, что на него ответили «нет»
   return new Promise((res) => { confirmRes = res; });
 }
 $("#confirm-ok").onclick = () => { $("#confirm-modal").classList.add("hidden"); confirmRes?.(true); confirmRes = null; };
@@ -6358,9 +6593,19 @@ async function delSel() {
     } catch (e) { toast("" + e, true); }
     return;
   }
-  if (!selectedIp || !confirm("Удалить контакт?")) return;
-  try { await invoke("remove_peer", { ip: selectedIp }); peers = await invoke("get_peers"); selectedIp = null; renderAll(); quietCtxRefresh(); }
-  catch (e) { toast("" + e, true); }
+  if (selectedIp) removePeer(selectedIp);
+}
+async function removePeer(ip) {
+  const p = peers.find((x) => x.ip === ip); if (!p) return;
+  if (ip === currentCall) return toast("Сначала заверши звонок с этим контактом", true);
+  if (!await askConfirm(`Удалить контакт «${dispName(p)}»?`, "Он пропадёт из списка, звёздочка и твоё имя для него сбросятся. Если он сам напишет или позвонит, контакт появится снова. Переписка на этом компьютере не стирается.", "Удалить")) return;
+  try {
+    await invoke("remove_peer", { ip });
+    peers = await invoke("get_peers"); unread[ip] = 0;
+    const next = shownPeers()[0];
+    if (selectedIp === ip) { selectedIp = null; if (next) await selectPeer(next.ip); else renderChat(); }
+    renderAll(); quietCtxRefresh(); toast("Контакт удалён");
+  } catch (e) { toast("" + e, true); }
 }
 $("#rc-del").onclick = delSel;
 $("#btn-avatar-pick").onclick = pickMyAvatar;
@@ -7036,7 +7281,7 @@ $("#btn-upd-send").onclick = async () => {
   if (hostOs === "linux") return;
   if (!updPath) return toast("Сначала выбери установщик SafeDrop (.exe)", true);
   if (!/\.exe$/i.test(fileName(updPath))) return toast("Для обновления выбери установщик SafeDrop (.exe)", true);
-  const targets = peers.filter((p) => p.online);
+  const targets = shownPeers().filter((p) => p.online);
   if (!targets.length) return toast("Никого нет в сети", true);
   const log = $("#upd-log"); log.innerHTML = "";
   for (const t of targets) {
@@ -7178,7 +7423,7 @@ function sendPresence() {
 setInterval(sendPresence, 15000);
 setInterval(() => { // минуты в «сколько играет»
   if (document.hidden) return;
-  renderMyStatus(); renderContacts(); renderPeerCard();
+  renderMyStatus(); renderContacts(); renderPeerCard(); renderPeerCallStage();
 }, 20000);
 listen("safedrop-activity", (e) => {
   myActivity = e.payload || { kind: "", name: "", icon: "" };
@@ -7664,8 +7909,8 @@ try {
     peers = Array.isArray(e.payload) ? e.payload : await invoke("get_peers").catch(() => peers);
     checkLinuxPeerVersions();
     migratePinned();
-    if (!sel() && !selGroup && peers.length) {
-      const ip = peers[0].ip; selectedIp = ip;
+    if ((!sel() || sel().hidden) && !selGroup && shownPeers().length) {
+      const ip = shownPeers()[0].ip; selectedIp = ip;
       try { chats[ip] = await invoke("get_chat", { peerIp: ip }); chats[ip].forEach((m) => seenIds.add(m.id)); } catch {}
     }
     schedulePeerUi();
@@ -7707,8 +7952,11 @@ try {
   await listen("safedrop-ctx-send", (e) => handlePending(e.payload));
   await listen("safedrop-peer-lost", (e) => {
     const ip = e.payload?.ip; if (!ip) return;
-    toast(`<span style="color:#666">●</span> ${ip} отключился`);
-    if (currentCall === ip) { playCallLeaveSound(); hangup(); }
+    toast(`<span style="color:#666">●</span> ${esc(callName(ip))} отключился`);
+    if (currentCall === ip) {
+      if (!activeCallAnsweredAt) { playCallLeaveSound(); hangup(); }
+      else if (pc?.connectionState !== "connected") holdCall(); // голос ещё идёт — звонок жив
+    }
     if (gpc[ip]) {
       dropGroupMember(ip); // закрывает и показы с ним
       if (groupCall) playCallLeaveSound();
@@ -7768,7 +8016,7 @@ try {
   });
   await listen("safedrop-cancelled", (e) => { toast(`<svg class='ic' viewBox='0 0 24 24'><path d='M6,6H18V18H6Z'/></svg> Отменено: ${e.payload.filename} (хвост удалён)`); refreshTransfers(); });
   await listen("safedrop-call-offer", async (e) => {
-    const { ip, sdp, from, group } = e.payload;
+    const { ip, sdp, from, group, call } = e.payload;
     if (group?.id) {
       if (groupCall && sameGroupCall(groupCall, group)) {
         await connectMeshPeer(ip, sdp, groupCall);
@@ -7802,12 +8050,16 @@ try {
       return;
     }
     if (currentCall || groupCall || pendingOffer || callSetupPeer) {
-      if (currentCall === ip) return;
+      if (currentCall === ip) {
+        // он вылетел и просто позвонил заново: звонок с ним у нас ещё открыт
+        if (activeCallAnsweredAt && (callLost || (call && call !== callId))) { callId = call || ""; await answerResume(ip, sdp); }
+        return;
+      }
       missedWhileBusy(ip, from);
       await invoke("sig_send", { peerIp: ip, payload: { kind: "call-hangup", from: myNick(), busy: true } }).catch(() => {});
       return;
     }
-    pendingOffer = { ip, sdp, from: from || "", at: Date.now() };
+    pendingOffer = { ip, sdp, call, from: from || "", at: Date.now() };
     renderConv();
     const p = peers.find((x) => x.ip === ip);
     $("#cm-name").textContent = `${p ? myAlias(p) || from || dispName(p) : from || ip} · ${showAddr(ip)}`;
@@ -7842,6 +8094,7 @@ try {
   await listen("safedrop-ice", async (e) => {
     const t = e.payload;
     if (pc && currentCall === t.ip) {
+      recentIce.push(t.candidate); if (recentIce.length > 64) recentIce.shift();
       if (pc.remoteDescription) { try { await pc.addIceCandidate(JSON.parse(t.candidate)); } catch {} }
       else iceInBuf.push(t.candidate); // придёт раньше answer — подождёт
       return;
@@ -7855,8 +8108,15 @@ try {
     // звонок ещё звенит (или приглашение не дошло): кандидат подождёт ответа
     earlyIcePush(t.ip, t.candidate);
   });
+  await listen("safedrop-call-wait", (e) => onCallWait(e.payload || {}));
+  await listen("safedrop-call-resume", async (e) => {
+    const { ip, sdp, call } = e.payload || {};
+    if (currentCall === ip && call && call === callId && activeCallAnsweredAt) await answerResume(ip, sdp);
+    else if (endedCalls.has(call)) sendHangup(ip);
+  });
   await listen("safedrop-hangup", (e) => {
     const ip = e.payload?.ip;
+    if (ip && returnOffer?.ip === ip) hideReturn();
     if (pendingOffer?.ip === ip) {
       void closePendingOffer("missed", false);
       return;
@@ -7877,7 +8137,7 @@ try {
     playCallLeaveSound();
     // отбой до ответа: сразу — отклонил, под конец минуты — просто не взял трубку
     callDeclined = !activeCallAnsweredAt && Date.now() - callRingAt < RING_FOR - 5000;
-    toast(activeCallAnsweredAt ? "Звонок завершён" : callDeclined ? "Звонок отклонён" : "Нет ответа"); hideCallUI();
+    toast(activeCallAnsweredAt || callReturning ? "Звонок завершён" : callDeclined ? "Звонок отклонён" : "Нет ответа"); hideCallUI();
   });
   await listen("safedrop-group-call-state", (e) => onGroupCallState(e.payload));
   await listen("safedrop-own-group-call", (e) => onOwnGroupCall(e.payload));
@@ -7988,6 +8248,7 @@ try {
       return;
     }
     if (t.request) return;
+    noteEndedShare(t.share_id);
     // закрыть показ может только тот, кто его ведёт (share_id видят все зрители)
     if (views[t.share_id] && views[t.share_id].ip === t.ip) { closeView(t.share_id); renderCallStage(); toast("Демонстрация завершена"); }
   });
@@ -7999,7 +8260,7 @@ try {
 const WT_POS_KEY = "sd.wt.mini";
 const WT_VOL_KEY = "sd.wt.vol";
 const wtState = {
-  player: null, apiStarted: false, apiPoll: null, playerReady: false,
+  player: null, playerReady: false,
   videoId: null, title: "", by: "", vertical: false,
   session: false, open: false, mini: false, bg: false, joining: false,
   applyingUntil: 0, justLoadedUntil: 0, joinedUntil: 0, contentDuration: 0,
@@ -8228,50 +8489,100 @@ function wtTileHTML(info) {
 }
 
 // ---------- плеер ----------
-function wtEnsureApi() {
-  if (wtState.apiStarted) return;
-  wtState.apiStarted = true;
-  if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
-    const tag = document.createElement("script");
-    tag.src = "https://www.youtube.com/iframe_api";
-    tag.onerror = () => {
-      // убрать сломанный тег, иначе «Повторить» его найдёт и не загрузит заново
-      tag.remove();
-      if (wtState.apiPoll) { clearInterval(wtState.apiPoll); wtState.apiPoll = null; }
-      wtState.apiStarted = false;
-      wtShowError("Не удалось загрузить YouTube. Проверьте подключение к интернету.", true);
+// Плеер YouTube — только встроенный кадр (iframe), без скрипта iframe_api:
+// скрипт работал бы в главном окне и мог бы вызывать команды SafeDrop. С
+// кадром общаемся теми же сообщениями, что и сам iframe_api.
+class YtPlayer {
+  constructor(host, { onReady, onStateChange, onError }) {
+    this.on = { onReady, onStateChange, onError };
+    this.info = {}; this.infoAt = 0; this.state = -1; this.ready = false;
+    const f = this.frame = document.createElement("iframe");
+    f.id = host.id;
+    f.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    f.width = f.height = "100%"; f.style.border = "0";
+    f.src = "https://www.youtube-nocookie.com/embed/?" + new URLSearchParams({
+      enablejsapi: 1, rel: 0, modestbranding: 1, playsinline: 1,
+      controls: 0, disablekb: 1, fs: 0, origin: location.origin, widgetid: 1,
+    });
+    this.onMessage = (e) => {
+      if (e.source !== f.contentWindow || e.origin !== "https://www.youtube-nocookie.com") return;
+      let m; try { m = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch { return; }
+      if (m) this.receive(m);
     };
-    document.head.appendChild(tag);
+    window.addEventListener("message", this.onMessage);
+    // здороваемся до самого onReady: первый ответ (readyToListen) приходит
+    // раньше, чем кадр готов, и без нового приветствия он замолкает
+    this.hello = setInterval(() => this.post({ event: "listening" }), 250);
+    host.replaceWith(f);
   }
-  wtState.apiPoll = setInterval(() => {
-    if (window.YT && window.YT.Player) {
-      clearInterval(wtState.apiPoll); wtState.apiPoll = null;
-      wtCreatePlayer();
+  post(m) {
+    try { this.frame.contentWindow?.postMessage(JSON.stringify({ ...m, id: 1, channel: "widget" }), "https://www.youtube-nocookie.com"); } catch {}
+  }
+  call(func, ...args) { this.post({ event: "command", func, args }); }
+  receive(m) {
+    if (m.event === "onReady") {
+      if (this.ready) return;
+      this.ready = true;
+      clearInterval(this.hello);
+      for (const ev of ["onStateChange", "onError"]) this.call("addEventListener", ev);
+      this.on.onReady();
+    } else if (m.event === "onStateChange") this.setState(Number(m.info));
+    else if (m.event === "onError") this.on.onError({ data: Number(m.info) });
+    else if ((m.event === "infoDelivery" || m.event === "initialDelivery") && m.info && typeof m.info === "object") {
+      Object.assign(this.info, m.info);
+      if (typeof m.info.currentTime === "number") this.infoAt = Date.now();
+      if (typeof m.info.playerState === "number") this.setState(m.info.playerState);
     }
-  }, 250);
+  }
+  setState(st) {
+    if (!Number.isFinite(st) || st === this.state) return;
+    // время до паузы/продолжения фиксируем, чтобы не досчитать лишнего
+    this.info.currentTime = this.getCurrentTime(); this.infoAt = Date.now();
+    this.state = st;
+    this.on.onStateChange({ data: st });
+  }
+  getPlayerState() { return this.state; }
+  getCurrentTime() {
+    const t = Number(this.info.currentTime) || 0;
+    if (this.state !== 1 || !this.infoAt) return t;
+    // между сообщениями досчитываем сами, но не дальше пары секунд
+    return t + Math.min(2, (Date.now() - this.infoAt) / 1000) * (Number(this.info.playbackRate) || 1);
+  }
+  getDuration() { return Number(this.info.duration) || 0; }
+  getVideoData() {
+    const d = this.info.videoData || {};
+    return { video_id: String(d.video_id || ""), title: String(d.title || "") };
+  }
+  getVolume() { return Number(this.info.volume ?? 100); }
+  isMuted() { return !!this.info.muted; }
+  setVolume(v) { this.info.volume = v; this.call("setVolume", v); }
+  mute() { this.info.muted = true; this.call("mute"); }
+  unMute() { this.info.muted = false; this.call("unMute"); }
+  playVideo() { this.call("playVideo"); }
+  pauseVideo() { this.call("pauseVideo"); }
+  stopVideo() { this.call("stopVideo"); }
+  seekTo(pos, ahead) { this.info.currentTime = pos; this.infoAt = Date.now(); this.call("seekTo", pos, ahead); }
+  loadVideoById(id, start) { this.info.currentTime = start || 0; this.infoAt = 0; this.call("loadVideoById", id, start || 0); }
+  destroy() {
+    clearInterval(this.hello);
+    window.removeEventListener("message", this.onMessage);
+    const d = document.createElement("div"); d.id = this.frame.id;
+    this.frame.replaceWith(d);
+  }
 }
-window.onYouTubeIframeAPIReady = function () { wtCreatePlayer(); };
 
 function wtCreatePlayer() {
   if (wtState.player) { if (wtState.playerReady) wtPlayerReady(); return; }
-  if (!(window.YT && window.YT.Player)) return;
   const root = wtQ("yt-player");
   if (!root) return;
   try {
     let saved = Number(localStorage.getItem(WT_VOL_KEY));
     wtState.vol = isFinite(saved) && saved >= 0 ? Math.min(100, Math.max(0, saved)) : 70;
-    wtState.player = new window.YT.Player("yt-player", {
-      host: "https://www.youtube-nocookie.com",
-      width: "100%", height: "100%",
-      playerVars: {
-        enablejsapi: 1, rel: 0, modestbranding: 1, playsinline: 1,
-        controls: 0, disablekb: 1, fs: 0, origin: location.origin,
-      },
-      events: { onReady: wtPlayerReady, onStateChange: wtOnPlayerState, onError: wtOnPlayerError },
-    });
+    wtState.player = new YtPlayer(root, { onReady: wtPlayerReady, onStateChange: wtOnPlayerState, onError: wtOnPlayerError });
     if (wtState.readyTimer) clearTimeout(wtState.readyTimer);
     wtState.readyTimer = setTimeout(() => {
-      if (!wtState.playerReady) wtShowError("Плеер YouTube не ответил за 10 секунд.", true);
+      if (!wtState.playerReady) wtShowError("Плеер YouTube не ответил за 10 секунд. Проверьте подключение к интернету.", true);
     }, 10000);
   } catch (e) {
     wtShowError("Ошибка инициализации плеера: " + (e && e.message ? e.message : e), true);
@@ -8572,7 +8883,7 @@ function wtLoadVideo(url, title) {
     } catch {}
   } else {
     wtState.pending = { id: pr.id, pos: pr.start || 0, paused: false };
-    wtEnsureApi();
+    wtCreatePlayer();
   }
   wtSend({ action: "load", video: pr.id, pos: pr.start || 0, paused: false });
   wtStatus(myNick() + ": включил видео");
@@ -8857,7 +9168,7 @@ function wtOpen() {
   wtShowEmpty(false); wtHideError();
   wtStatus("");
   wtRefreshUI();
-  wtEnsureApi();
+  wtCreatePlayer();
 
   if (wtHasSession()) {
     if (wtState.playerReady && wtState.player) {
@@ -8985,9 +9296,7 @@ function wtRetryPlayer() {
   if (wtState.player && wtState.playerReady) { wtApplyPending(); return; }
   try { wtState.player?.destroy?.(); } catch {}
   wtState.player = null; wtState.playerReady = false;
-  if (wtState.apiPoll) { clearInterval(wtState.apiPoll); wtState.apiPoll = null; }
-  wtState.apiStarted = false;
-  wtEnsureApi();
+  wtCreatePlayer();
 }
 
 function wtEndCall() {
@@ -9502,7 +9811,7 @@ if (isDemo) {
 }
 try {
   await loadAll();
-  if (!selectedIp && peers.length) { selectedIp = peers[0].ip; try { chats[selectedIp] = await invoke("get_chat", { peerIp: selectedIp }); chats[selectedIp].forEach((m) => seenIds.add(m.id)); } catch {} }
+  if (!selectedIp && shownPeers().length) { selectedIp = shownPeers()[0].ip; try { chats[selectedIp] = await invoke("get_chat", { peerIp: selectedIp }); chats[selectedIp].forEach((m) => seenIds.add(m.id)); } catch {} }
   renderAll(); renderChat(); refreshTransfers(); refreshMyVer();
   if (!isDemo && !peers.length) toast("Контактов нет — идёт автоскан сети Radmin…");
   if (!isDemo) {

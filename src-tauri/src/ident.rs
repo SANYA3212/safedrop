@@ -234,6 +234,16 @@ pub fn key_of(addr: &str) -> Option<String> {
     crate::tls::pin_of(addr).map(|p| p.fp).filter(|fp| !fp.is_empty())
 }
 
+/// Аккаунт (ID на сервере, он же ключ) контакта по любому его адресу: контакт
+/// бывает записан по прямому адресу (Radmin, LAN), а устройств у него несколько.
+pub fn account_of(addr: &str) -> Option<String> {
+    key_of(addr).or_else(|| {
+        let r = routes().lock().ok()?;
+        let all = r.owner.get(addr).and_then(|o| r.addrs.get(o))?;
+        all.iter().find_map(|a| crate::relay::id_of(a)).map(str::to_string)
+    })
+}
+
 /// Ключ контакта: по любому из его адресов.
 fn key_of_peer(p: &Peer, key: &impl Fn(&str) -> Option<String>) -> Option<String> {
     addrs_of(p).iter().find_map(|a| key(a))
@@ -350,6 +360,56 @@ pub fn merge_peers(
     moved
 }
 
+/// Свои устройства, записанные как контакты прошлыми версиями: телефон с тем
+/// же аккаунтом в каждой новой сети появлялся отдельным контактом. Ключа у
+/// таких записей нет (свой ключ не запоминается), ник — свой. Живые найдёт
+/// проверка ключа при скане, а здесь убираются те, чей адрес уже не отвечает.
+/// Доверенных, названных вручную и тех, с кем есть переписка, не трогаем.
+pub fn drop_own_copies(
+    peers: &mut HashMap<String, Peer>,
+    my_nick: &str,
+    key: impl Fn(&str) -> Option<String>,
+    weight: impl Fn(&str) -> usize,
+) -> usize {
+    let nick = my_nick.trim();
+    if nick.is_empty() {
+        return 0;
+    }
+    let before = peers.len();
+    peers.retain(|_, p| {
+        p.nickname.trim() != nick || p.trusted || !p.alias().is_empty()
+            || key_of_peer(p, &key).is_some() || addrs_of(p).iter().any(|a| weight(a) > 0)
+    });
+    before - peers.len()
+}
+
+/// По этому адресу отвечает своё же устройство: убрать адрес из контактов
+/// (и сам контакт, если это его главный адрес).
+pub fn drop_own_addr(peers: &mut HashMap<String, Peer>, addr: &str) {
+    let Some(owner) = peers.values().find(|p| addrs_of(p).iter().any(|a| a == addr)).map(|p| p.ip.clone()) else { return };
+    if owner == addr {
+        peers.remove(&owner);
+    } else if let Some(p) = peers.get_mut(&owner) {
+        p.ips.retain(|a| a != addr);
+    }
+}
+
+/// Удалённый контакт сам написал, позвонил или прислал файл — вернуть его в список.
+pub async fn unhide(app: &tauri::AppHandle, ip: &str) {
+    use tauri::{Emitter, Manager};
+    let state = app.state::<AppState>();
+    let peers: Vec<Peer> = {
+        let mut g = state.peers.lock().await;
+        match g.get_mut(ip) {
+            Some(p) if p.hidden => p.hidden = false,
+            _ => return,
+        }
+        g.values().cloned().collect()
+    };
+    crate::settings::persist_peers(&state);
+    let _ = app.emit("safedrop-peers", peers);
+}
+
 /// Влить контакт `o` в `p` (это одно устройство).
 fn absorb(p: &mut Peer, o: Peer) {
     let mut all = addrs_of(p);
@@ -386,6 +446,7 @@ fn absorb(p: &mut Peer, o: Peer) {
             p.activity = o.activity.clone();
         }
     }
+    p.hidden &= o.hidden;
     p.trusted |= o.trusted;
     p.supports_file_confirm |= o.supports_file_confirm;
     p.supports_chat_ack |= o.supports_chat_ack;
@@ -469,9 +530,15 @@ pub fn merge_at_start(state: &AppState) {
     else {
         return;
     };
+    let nick = state.settings.try_lock().map(|s| s.profile.nickname.clone()).unwrap_or_default();
+    let own = drop_own_copies(&mut peers, &nick, key_of, chat_weight(&chats));
     let moved = merge_peers(&mut peers, key_of, chat_weight(&chats));
     sync(&peers);
     if moved.is_empty() {
+        drop((peers, chats, calls));
+        if own > 0 {
+            crate::settings::persist_peers(state);
+        }
         return;
     }
     backup(state, &chats);
@@ -528,7 +595,7 @@ mod tests {
             custom_avatar: String::new(), trusted: false, supports_file_confirm: false,
             supports_chat_ack: false, supports_watch: false, version: String::new(), online: false,
             ping_ms: None, last_seen: None, phash: String::new(), state: "idle".into(),
-            detail: String::new(), activity: Default::default(), ips: vec![ip.into()],
+            detail: String::new(), activity: Default::default(), ips: vec![ip.into()], hidden: false,
         }
     }
 
@@ -540,6 +607,65 @@ mod tests {
     }
 
     const K: &str = "aaaa";
+
+    #[test]
+    fn own_copies_are_dropped_and_real_contacts_stay() {
+        let mut peers = HashMap::new();
+        let mut add = |ip: &str, nick: &str, f: &dyn Fn(&mut Peer)| {
+            let mut p = peer(ip);
+            p.nickname = nick.into();
+            f(&mut p);
+            peers.insert(ip.to_string(), p);
+        };
+        add("192.168.1.7", "Анна", &|_| {});
+        add("192.168.43.2", "Анна ", &|_| {});
+        add("10.0.0.1", "Боря", &|_| {});
+        add("10.0.0.2", "Анна", &|p| p.trusted = true); // тёзка, которому доверяют
+        add("10.0.0.3", "Анна", &|p| p.name = "Анна с работы".into());
+        add("10.0.0.4", "Анна", &|_| {}); // есть чужой ключ
+        add("10.0.0.5", "Анна", &|_| {}); // есть переписка
+        let key = |a: &str| (a == "10.0.0.4").then(|| K.to_string());
+        let weight = |a: &str| usize::from(a == "10.0.0.5");
+        assert_eq!(drop_own_copies(&mut peers, "", key, weight), 0);
+        assert_eq!(drop_own_copies(&mut peers, "Анна", key, weight), 2);
+        let mut left: Vec<&str> = peers.keys().map(|s| s.as_str()).collect();
+        left.sort();
+        assert_eq!(left, ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5"]);
+    }
+
+    #[test]
+    fn own_address_leaves_a_contact_with_other_addresses() {
+        let mut peers = HashMap::new();
+        let mut p = peer("10.0.0.1");
+        p.ips.push("192.168.1.7".into());
+        peers.insert(p.ip.clone(), p);
+        peers.insert("192.168.1.8".into(), peer("192.168.1.8"));
+        drop_own_addr(&mut peers, "192.168.1.7");
+        drop_own_addr(&mut peers, "192.168.1.8");
+        assert_eq!(peers.len(), 1);
+        assert_eq!(addrs_of(&peers["10.0.0.1"]), ["10.0.0.1"]);
+    }
+
+    #[test]
+    fn removed_contact_stays_hidden_when_its_address_answers() {
+        let mut peers = HashMap::new();
+        let mut p = peer("10.0.0.1");
+        p.trusted = true;
+        p.name = "Боря".into();
+        p.hide();
+        assert!(!p.trusted && p.alias().is_empty());
+        peers.insert(p.ip.clone(), p);
+        assert_eq!(attach(&mut peers, "10.0.0.1").as_deref(), Some("10.0.0.1"));
+        assert!(peers["10.0.0.1"].hidden);
+        // старый файл контактов без этого поля читается как раньше
+        let old: Peer = serde_json::from_str(r#"{"ip":"10.0.0.2"}"#).unwrap();
+        assert!(!old.hidden);
+        // скрытый и видимый контакты с одним ключом — видимый
+        peers.insert("10.0.0.2".into(), peer("10.0.0.2"));
+        merge_peers(&mut peers, |_| Some(K.to_string()), |_| 0);
+        assert_eq!(peers.len(), 1);
+        assert!(!peers.values().next().unwrap().hidden);
+    }
 
     fn keys(addr: &str) -> Option<String> {
         match addr {

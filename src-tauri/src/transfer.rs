@@ -369,10 +369,17 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
     // Голосовое или видео из чата: файл — часть сообщения, спрашивать «принять?»
     // не нужно (иначе голосовое можно «не принять»). Но контактом становится любой,
     // кто прислал «привет», поэтому сами принимаем только небольшие файлы и только
-    // от того, с кем уже есть переписка или общая группа; остальное — с вопросом.
+    // от того, кому пользователь сам писал, и не больше 200 МБ за сутки;
+    // остальное — с вопросом.
     if offer.kind == "chat-media" && chat_media_ok(&offer.name, offer.size)
-        && offer.size <= CHAT_MEDIA_AUTO_MAX && known_chat_peer(&state, peer_ip).await {
+        && offer.size <= CHAT_MEDIA_AUTO_MAX && known_chat_peer(&state, peer_ip).await
+        && media_quota(peer_ip, offer.size) {
         return true;
+    }
+
+    // удалённый контакт прислал файл — показать, от кого он
+    if offer.kind != "update" {
+        crate::ident::unhide(app, peer_ip).await;
     }
 
     // ключ ответа создаёт получатель: ID из сети можно повторить, и «Принять»
@@ -398,14 +405,34 @@ pub(crate) async fn authorize_offer(app: &AppHandle, offer: &Offer, peer_ip: &st
 }
 
 /// Сами без вопроса принимаем голосовые и короткие видео из чата до этого размера.
-const CHAT_MEDIA_AUTO_MAX: u64 = 50 * 1024 * 1024;
+const CHAT_MEDIA_AUTO_MAX: u64 = 20 * 1024 * 1024;
+/// …и не больше этого от одного человека за сутки.
+const CHAT_MEDIA_DAY_MAX: u64 = 200 * 1024 * 1024;
 
-/// С отправителем уже есть переписка (личный чат с сообщениями) или общая группа.
-async fn known_chat_peer(state: &crate::state::AppState, peer_ip: &str) -> bool {
-    if state.groups.lock().await.iter().any(|g| g.members.iter().any(|m| m == peer_ip)) {
-        return true;
+/// Учесть файл в суточном объёме отправителя; `false` — лимит исчерпан, спрашиваем.
+fn media_quota(peer_ip: &str, size: u64) -> bool {
+    use std::collections::HashMap;
+    use std::time::Instant;
+    static USED: std::sync::Mutex<Option<HashMap<String, (Instant, u64)>>> = std::sync::Mutex::new(None);
+    let mut g = USED.lock().unwrap_or_else(|e| e.into_inner());
+    let map = g.get_or_insert_with(HashMap::new);
+    map.retain(|_, (since, _)| since.elapsed() < std::time::Duration::from_secs(24 * 3600));
+    let (_, used) = map.entry(peer_ip.to_string()).or_insert((Instant::now(), 0));
+    if used.saturating_add(size) > CHAT_MEDIA_DAY_MAX {
+        return false;
     }
-    state.chats.lock().await.get(peer_ip).is_some_and(|rows| !rows.is_empty())
+    *used += size;
+    true
+}
+
+/// Пользователь сам писал этому человеку или в общую с ним группу. Чужих
+/// сообщений мало: написать и добавить в группу может любой незнакомец.
+async fn known_chat_peer(state: &crate::state::AppState, peer_ip: &str) -> bool {
+    let mut keys = vec![peer_ip.to_string()];
+    keys.extend(state.groups.lock().await.iter()
+        .filter(|g| g.members.iter().any(|m| m == peer_ip)).map(|g| format!("g:{}", g.id)));
+    let chats = state.chats.lock().await;
+    keys.iter().any(|k| chats.get(k).is_some_and(|rows| rows.iter().any(|m| m.from_me)))
 }
 
 /// Файл из чата: аудио или видео и не больше 2 ГБ (видео бывают большими).
@@ -1309,7 +1336,17 @@ mod resume_tests {
 
 #[cfg(test)]
 mod acceptance_tests {
-    use super::{chat_media_ok, should_auto_accept};
+    use super::{chat_media_ok, media_quota, should_auto_accept};
+
+    #[test]
+    fn chat_media_from_one_sender_is_limited_per_day() {
+        let mb = 1024 * 1024;
+        for _ in 0..10 {
+            assert!(media_quota("quota-test-a", 20 * mb));
+        }
+        assert!(!media_quota("quota-test-a", 1));
+        assert!(media_quota("quota-test-b", 20 * mb));
+    }
 
     #[test]
     fn chat_media_only_audio_and_video() {

@@ -94,13 +94,19 @@ pub(crate) enum Frame {
     #[serde(rename = "chat-read")]
     ChatRead { from: String, id: String },
     #[serde(rename = "call-offer")]
-    CallOffer { from: String, sdp: String, #[serde(default)] group: Option<GroupRef> },
+    CallOffer { from: String, sdp: String, #[serde(default)] group: Option<GroupRef>, #[serde(default)] dev: String, #[serde(default)] call: String },
+    /// Звонок один на один оборвался, а мы в нём остались: ждём ещё `left` секунд.
+    #[serde(rename = "call-wait")]
+    CallWait { from: String, call: String, left: u32, #[serde(default)] dev: String },
+    /// Новое соединение для того же звонка (`call`) после обрыва или вылета.
+    #[serde(rename = "call-resume")]
+    CallResume { from: String, sdp: String, call: String, #[serde(default)] dev: String },
     #[serde(rename = "call-answer")]
-    CallAnswer { from: String, sdp: String },
+    CallAnswer { from: String, sdp: String, #[serde(default)] dev: String },
     #[serde(rename = "ice")]
     Ice { from: String, candidate: String },
     #[serde(rename = "call-hangup")]
-    Hangup { from: String },
+    Hangup { from: String, #[serde(default)] dev: String },
     #[serde(rename = "screen-offer")]
     ScreenOffer { from: String, sdp: String, share_id: String, #[serde(default)] label: String, #[serde(default)] with_audio: bool, #[serde(default)] call_id: String },
     #[serde(rename = "screen-answer")]
@@ -677,6 +683,19 @@ pub async fn merge_group_sync(app: &AppHandle, incoming: GroupSyncState, source_
     }
 }
 
+/// Вернуться в оборвавшийся звонок может только контакт и только с того
+/// устройства, с которым звонок шёл; дальше кадры звонка идут ему.
+async fn resume_allowed(state: &AppState, ip: &str, call: &str, dev: &str) -> bool {
+    if uuid::Uuid::parse_str(call).is_err()
+        || !state.peers.lock().await.get(ip).is_some_and(|p| !p.hidden)
+        || crate::relay::other_call_dev(ip, dev)
+    {
+        return false;
+    }
+    crate::relay::pin_call(ip, dev);
+    true
+}
+
 /// Shared frame processing for TCP and QUIC transports.
 /// `writer` carries replies (e.g. hello-reply) back on the same stream.
 pub(crate) async fn process_frame(
@@ -691,6 +710,23 @@ pub(crate) async fn process_frame(
     let ip = crate::ident::canon(&state, &ip).await;
     let now = chrono::Local::now().format("%H:%M").to_string();
 
+    // «привет» с незнакомого прямого адреса приходит без ключа: это может быть
+    // своё же устройство в новой сети — себя в контакты не добавляем
+    if matches!(frame, Frame::Hello { .. } | Frame::ProfileHash { .. })
+        && !crate::relay::is_relay(&ip) && !state.peers.lock().await.contains_key(&ip)
+    {
+        let port = state.settings.lock().await.sig_port;
+        if crate::tls::own_device(&ip, port).await == Some(true) {
+            return Ok(());
+        }
+    }
+    // удалённый контакт сам написал или позвонил — он снова в списке
+    if matches!(&frame, Frame::Chat { to_group, .. } if to_group.as_deref().unwrap_or_default().is_empty())
+        || matches!(&frame, Frame::CallOffer { group: None, .. })
+    {
+        crate::ident::unhide(app, &ip).await;
+    }
+
     match frame {
         Frame::Hello { nickname, avatar, device, file_confirm, chat_ack, watch, version, group_sync } => {
             merge_group_sync(app, group_sync, Some(&ip)).await;
@@ -703,7 +739,7 @@ pub(crate) async fn process_frame(
                     trusted: false, online: true, ping_ms: None, last_seen: None,
                     supports_file_confirm: file_confirm, supports_chat_ack: chat_ack, supports_watch: watch,
                     phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
-                    ips: vec![ip.clone()],
+                    ips: vec![ip.clone()], hidden: false,
                     version: String::new(),
                 });
                 e.learn_device(&device, &nickname);
@@ -1102,7 +1138,7 @@ pub(crate) async fn process_frame(
                 }
             }
         }
-        Frame::CallOffer { from, sdp, mut group } => {
+        Frame::CallOffer { from, sdp, mut group, dev, call } => {
             if let Some(g) = group.as_mut() {
                 g.trim_aliases();
             }
@@ -1114,8 +1150,9 @@ pub(crate) async fn process_frame(
                 return Ok(());
             }
             // у звонящего несколько устройств: отвечать тому, с которого звонят
-            crate::relay::pin_call(&ip);
-            let offer = serde_json::json!({"from": from, "ip": ip, "sdp": sdp, "group": group});
+            crate::relay::pin_call(&ip, &dev);
+            let call = if uuid::Uuid::parse_str(&call).is_ok() { call } else { String::new() };
+            let offer = serde_json::json!({"from": from, "ip": ip, "sdp": sdp, "group": group, "call": call});
             let _ = app.emit("safedrop-call-offer", offer.clone());
             // Между участниками соединение открывается только после принятия вызова.
             if mesh {
@@ -1147,11 +1184,23 @@ pub(crate) async fn process_frame(
                 notify_silent(&title, &format!("{from} ({ip})"), icon);
             }
         }
-        Frame::CallAnswer { from, sdp } => {
+        Frame::CallAnswer { from, sdp, dev } => {
             // ответили с одного из устройств: дальше звонок — только с ним
-            crate::relay::pin_call(&ip);
+            crate::relay::pin_call(&ip, &dev);
             crate::relay::note_answered(&ip);
             let _ = app.emit("safedrop-call-answer", serde_json::json!({"from": from, "ip": ip, "sdp": sdp}));
+        }
+        Frame::CallWait { from, call, left, dev } => {
+            if !resume_allowed(&state, &ip, &call, &dev).await {
+                return Ok(());
+            }
+            let _ = app.emit("safedrop-call-wait", serde_json::json!({"from": from, "ip": ip, "call": call, "left": left.min(60)}));
+        }
+        Frame::CallResume { from, sdp, call, dev } => {
+            if sdp.len() > 64 * 1024 || !resume_allowed(&state, &ip, &call, &dev).await {
+                return Ok(());
+            }
+            let _ = app.emit("safedrop-call-resume", serde_json::json!({"from": from, "ip": ip, "sdp": sdp, "call": call}));
         }
         Frame::Ice { from, candidate } => {
             let ice = serde_json::json!({"from": from, "ip": ip, "candidate": candidate});
@@ -1159,9 +1208,9 @@ pub(crate) async fn process_frame(
             crate::mobile::call_ice(&ip, ice.clone());
             let _ = app.emit("safedrop-ice", ice);
         }
-        Frame::Hangup { from } => {
+        Frame::Hangup { from, dev } => {
             // звонок идёт с одним устройством контакта: отбой с другого — не наш
-            if crate::relay::other_call_dev(&ip) {
+            if crate::relay::other_call_dev(&ip, &dev) {
                 return Ok(());
             }
             crate::relay::unpin_call(&ip);
@@ -1203,7 +1252,7 @@ pub(crate) async fn process_frame(
                     trusted: false, online: true, ping_ms: None, last_seen: None,
                     supports_file_confirm: false, supports_chat_ack: false, supports_watch: false,
                     phash: String::new(), state: "idle".into(), detail: String::new(), activity: Default::default(),
-                    ips: vec![ip.clone()],
+                    ips: vec![ip.clone()], hidden: false,
                     version: String::new(),
                 });
                 e.learn_device(&device, "");
@@ -1568,9 +1617,16 @@ fn notify_impl(title: &str, body: &str, icon: Option<String>) {
 
 /// Send one frame to peer. If wait_reply, read hello-reply (up to 5s),
 /// otherwise flush and return immediately (chat/call/ice must not wait).
-pub async fn send_frame(ip: &str, port: u16, value: serde_json::Value, wait_reply: bool) -> Result<Option<serde_json::Value>, String> {
-    if crate::relay::is_relay(ip) {
-        let kind = value.get("kind").and_then(|k| k.as_str()).unwrap_or("").to_string();
+pub async fn send_frame(ip: &str, port: u16, mut value: serde_json::Value, wait_reply: bool) -> Result<Option<serde_json::Value>, String> {
+    let kind = value.get("kind").and_then(|k| k.as_str()).unwrap_or("").to_string();
+    let call = crate::relay::is_call_kind(&kind);
+    // с какого моего устройства звонок: напрямую (без сервера) этого не видно
+    if matches!(kind.as_str(), "call-offer" | "call-answer" | "call-hangup" | "call-wait" | "call-resume") {
+        value["dev"] = crate::relay::my_dev().into();
+    }
+    // контакт записан по прямому адресу, но он есть на сервере: звонок с ним —
+    // тоже дело всех устройств, его и моих
+    if crate::relay::is_relay(ip) || (call && crate::relay::on_server(ip)) {
         // «занят» (здесь уже идёт звонок): решают другие свои устройства — пусть
         // звонок звонит там, а звонящему отбой не шлём, если есть кому ответить
         let busy = kind == "call-hangup" && value.get("busy").and_then(|b| b.as_bool()).unwrap_or(false);
@@ -1579,7 +1635,8 @@ pub async fn send_frame(ip: &str, port: u16, value: serde_json::Value, wait_repl
         }
         // ответил или отклонил звонок здесь — на других своих устройствах он не звонит
         if (kind == "call-answer" || kind == "call-hangup") && !busy {
-            crate::own::call_elsewhere(ip, &kind);
+            let who = crate::ident::account_of(ip).map(|id| crate::relay::addr_of(&id)).unwrap_or_else(|| ip.to_string());
+            crate::own::call_elsewhere(&who, &kind);
             // и уведомление о звонке здесь больше не нужно
             #[cfg(target_os = "android")]
             crate::mobile::call_gone(ip, false);
@@ -2044,6 +2101,18 @@ pub async fn announce_all(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::is_data_image;
+
+    #[test]
+    fn call_resume_frames_match_the_page() {
+        use super::Frame;
+        let f = |v: serde_json::Value| serde_json::from_value::<Frame>(v);
+        let id = "7d9f1c1e-3c53-4a55-9d55-0a4f0f1f2a3b";
+        assert!(matches!(f(serde_json::json!({"kind":"call-wait","from":"A","call":id,"left":42})), Ok(Frame::CallWait { left: 42, .. })));
+        assert!(matches!(f(serde_json::json!({"kind":"call-resume","from":"A","call":id,"sdp":"{}","dev":"d"})), Ok(Frame::CallResume { .. })));
+        // приглашение от старой версии — без номера звонка
+        assert!(matches!(f(serde_json::json!({"kind":"call-offer","from":"A","sdp":"{}"})), Ok(Frame::CallOffer { call, .. }) if call.is_empty()));
+        assert!(matches!(f(serde_json::json!({"kind":"call-offer","from":"A","sdp":"{}","call":id})), Ok(Frame::CallOffer { call, .. }) if call == id));
+    }
 
     #[test]
     fn group_ref_aliases_are_optional_and_bounded() {

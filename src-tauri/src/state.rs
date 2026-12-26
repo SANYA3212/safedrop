@@ -487,9 +487,22 @@ pub struct Peer {
     pub activity: crate::activity::Activity,
     #[serde(default)]
     pub ips: Vec<String>, // all known addresses of this contact (primary = ip)
+    /// Контакт удалён пользователем. Запись остаётся скрытой: иначе его тут же
+    /// вернул бы скан сети, сервер или его «привет». Снимается, когда он сам
+    /// напишет, позвонит или пришлёт файл либо когда его добавят снова.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 impl Peer {
+    /// Удалить контакт из списка: скрыть и забыть всё, что задал пользователь.
+    pub fn hide(&mut self) {
+        self.hidden = true;
+        self.trusted = false;
+        self.name = self.ip.clone();
+        self.custom_avatar = String::new();
+    }
+
     /// Display avatar priority: local override > synced
     pub fn display_avatar(&self) -> String {
         if !self.custom_avatar.is_empty() {

@@ -1,6 +1,6 @@
 [package]
 name = "safedrop"
-version = "0.3.54"
+version = "0.3.55"
 description = "SafeDrop — P2P обмен файлами через Radmin VPN"
 edition = "2021"
 
@@ -24,6 +24,8 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
+# шифрование данных на диске (secure.rs); уже есть в сборке через rustls
+ring = "0.17"
 # вход в аккаунт по коду: ключ передаётся только тому, кто знает код (SPAKE2)
 spake2 = "0.4"
 hmac = "0.12"
@@ -59,7 +61,7 @@ rustix = { version = "1", features = ["fs"] }
 # иконка игры в статусе (activity.rs); уже есть в сборке через tauri
 png = "0.18"
 ipconfig = "0.3"
-windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_Threading", "Media_MediaProperties", "Media_Transcoding", "Storage_FileProperties", "Storage_Streams"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_Threading", "Media_MediaProperties", "Media_Transcoding", "Storage_FileProperties", "Storage_Streams"] }
 # та же версия, что у wry: просьба к WebView2 отдать память, когда окно спрятано (memory.rs)
 webview2-com = "0.39"
 

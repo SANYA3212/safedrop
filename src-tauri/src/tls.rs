@@ -155,7 +155,7 @@ fn pins_path() -> &'static OnceLock<PathBuf> {
 fn save_pins(map: &HashMap<String, Pin>) {
     if let (Some(path), Ok(data)) = (pins_path().get(), serde_json::to_string_pretty(map)) {
         let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, data).is_ok() { let _ = std::fs::rename(&tmp, path); }
+        if crate::secure::write(&tmp, data).is_ok() { let _ = std::fs::rename(&tmp, path); }
     }
 }
 
@@ -456,7 +456,7 @@ pub fn reload(app_dir: &Path) -> Result<String, String> {
 /// соединения, как раньше.
 pub fn init(app_dir: &Path) {
     let path = app_dir.join("pins.json");
-    if let Ok(data) = std::fs::read_to_string(&path) {
+    if let Ok(data) = crate::secure::read_to_string(&path) {
         if let (Ok(map), Ok(mut g)) = (serde_json::from_str::<HashMap<String, Pin>>(&data), pins().lock()) {
             *g = map;
         }
@@ -488,10 +488,15 @@ pub(crate) fn client_config() -> Option<Arc<rustls::ClientConfig>> {
     match current() {
         Some(k) => k.client.clone(),
         None => {
-            static C: OnceLock<Option<Arc<rustls::ClientConfig>>> = OnceLock::new();
-            C.get_or_init(|| build_client(None)).clone()
+            anonymous_config()
         }
     }
+}
+
+/// Подключение без своего ключа.
+fn anonymous_config() -> Option<Arc<rustls::ClientConfig>> {
+    static C: OnceLock<Option<Arc<rustls::ClientConfig>>> = OnceLock::new();
+    C.get_or_init(|| build_client(None)).clone()
 }
 
 /// Входящее соединение: TLS, если клиент начал рукопожатие, иначе как есть.
@@ -519,6 +524,47 @@ pub async fn accept(sock: TcpStream) -> std::io::Result<(Stream, PeerAuth)> {
     Ok((Box::new(sock), PeerAuth::default()))
 }
 
+/// Своё ли устройство отвечает по прямому адресу (телефон или второй ПК с тем
+/// же аккаунтом)? Первое знакомство идёт без ключа, поэтому, не проверив, скан
+/// записал бы его новым контактом. None — выяснить не удалось.
+pub async fn own_device(ip: &str, port: u16) -> Option<bool> {
+    const FRESH: Duration = Duration::from_secs(120);
+    type Seen = HashMap<String, (bool, std::time::Instant)>;
+    static SEEN: OnceLock<Mutex<Seen>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(id) = crate::relay::id_of(ip) {
+        return Some(is_me(id));
+    }
+    if pin_of(ip).is_some_and(|p| !p.fp.is_empty()) {
+        return Some(false); // запомнен чужой ключ (свой не запоминается)
+    }
+    let old = seen.lock().ok().and_then(|m| m.get(ip).copied());
+    if let Some((own, _)) = old.filter(|(_, at)| at.elapsed() < FRESH) {
+        return Some(own);
+    }
+    let Some(own) = probe_own(ip, port).await else {
+        return old.filter(|(own, _)| *own).map(|(own, _)| own);
+    };
+    if let Ok(mut m) = seen.lock() {
+        m.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(3600));
+        m.insert(ip.to_string(), (own, std::time::Instant::now()));
+    }
+    Some(own)
+}
+
+/// Свой ключ при этом не показываем: незнакомый компьютер запомнил бы его и
+/// отклонил бы наше первое «привет», которое идёт ещё без шифрования.
+async fn probe_own(ip: &str, port: u16) -> Option<bool> {
+    let limit = Duration::from_secs(2);
+    let sock = tokio::time::timeout(limit, TcpStream::connect(format!("{ip}:{port}"))).await.ok()?.ok()?;
+    let name = rustls::pki_types::ServerName::try_from(SERVER_NAME).ok()?;
+    let connector = tokio_rustls::TlsConnector::from(anonymous_config()?);
+    match tokio::time::timeout(limit, connector.connect(name.to_owned(), sock)).await.ok()? {
+        Ok(tls) => Some(tls.get_ref().1.peer_certificates().and_then(|c| c.first()).is_some_and(|c| is_me(&fp_of(c)))),
+        Err(_) => Some(false), // старая версия без TLS: своего ключа там нет
+    }
+}
+
 /// TCP до контакта: напрямую или каналом через сервер (адрес `sd-…`).
 /// Пока сервер на связи, прямые соединения — запасной путь (и только по TLS с
 /// запомненным ключом, см. `connect_one`). Телефон работает только через сервер.
@@ -544,7 +590,17 @@ async fn tcp(ip: &str, port: u16, timeout: Duration) -> Result<Stream, String> {
 /// — у одного устройства их бывает несколько: LAN, Radmin, через сервер).
 /// Ключ проверяется по тому адресу, к которому подключились.
 pub async fn connect(ip: &str, port: u16, timeout: Duration) -> Result<Stream, String> {
-    let addrs = crate::ident::route(ip);
+    let mut addrs = crate::ident::route(ip);
+    // кадр выбранному устройству контакта: выбрать его умеет только сервер.
+    // Прямой путь ведёт на компьютер — он запасной, а для телефона не годится
+    if let Some(dev) = crate::relay::target_dev() {
+        if addrs.iter().any(|a| crate::relay::is_relay(a)) {
+            addrs.sort_by_key(|a| !crate::relay::is_relay(a));
+            if crate::relay::dev_is_phone(&dev) {
+                addrs.retain(|a| crate::relay::is_relay(a));
+            }
+        }
+    }
     let last = addrs.len().saturating_sub(1);
     let mut err = String::new();
     for (i, addr) in addrs.iter().enumerate() {
@@ -793,11 +849,14 @@ mod tests {
         assert_eq!(me.len(), 64);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        let (shown, mut keys_shown) = tokio::sync::mpsc::unbounded_channel();
         tokio::spawn(async move {
-            for _ in 0..3 {
+            for _ in 0..4 {
                 let (sock, _) = listener.accept().await.unwrap();
+                let shown = shown.clone();
                 tokio::spawn(async move {
                     let Ok((mut s, auth)) = accept(sock).await else { return };
+                    let _ = shown.send(auth.fp.is_some());
                     let mut line = String::new();
                     if BufReader::new(&mut s).read_line(&mut line).await.is_err() { return; }
                     let who = if auth.fp.is_some() { "key" } else { "nokey" };
@@ -814,6 +873,10 @@ mod tests {
         assert!(pin_of("127.0.0.1").is_none());
         assert!(check_inbound("127.0.0.1", &PeerAuth { tls: true, fp: Some(me.clone()) }).is_err());
         assert!(pin_of("127.0.0.1").is_none());
+        assert_eq!(keys_shown.recv().await, Some(true));
+        // это своё устройство — в контакты не попадёт; при проверке свой ключ не показан
+        assert_eq!(own_device("127.0.0.1", port).await, Some(true));
+        assert_eq!(keys_shown.recv().await, Some(false));
         // дальше сервер играет собеседника (второго ключа в процессе нет)
         SELF_IS_PEER.with(|c| c.set(true));
         // новый контакт — зашифровано, обе стороны с ключом; ключ сервера запомнен
