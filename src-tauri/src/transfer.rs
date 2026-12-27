@@ -427,12 +427,16 @@ fn media_quota(peer_ip: &str, size: u64) -> bool {
 
 /// Пользователь сам писал этому человеку или в общую с ним группу. Чужих
 /// сообщений мало: написать и добавить в группу может любой незнакомец.
+/// Удалённый контакт знакомым не считается: его файл — с вопросом.
 async fn known_chat_peer(state: &crate::state::AppState, peer_ip: &str) -> bool {
+    if state.peers.lock().await.get(peer_ip).is_some_and(|p| p.hidden) {
+        return false;
+    }
     let mut keys = vec![peer_ip.to_string()];
     keys.extend(state.groups.lock().await.iter()
         .filter(|g| g.members.iter().any(|m| m == peer_ip)).map(|g| format!("g:{}", g.id)));
     let chats = state.chats.lock().await;
-    keys.iter().any(|k| chats.get(k).is_some_and(|rows| rows.iter().any(|m| m.from_me)))
+    keys.iter().any(|k| chats.get(k).is_some_and(|rows| crate::state::wrote_here(rows)))
 }
 
 /// Файл из чата: аудио или видео и не больше 2 ГБ (видео бывают большими).

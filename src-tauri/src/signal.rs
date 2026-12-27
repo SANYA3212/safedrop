@@ -936,6 +936,7 @@ pub(crate) async fn process_frame(
                 // кадр пришёл напрямую от автора: адрес соединения (у контакта с
                 // запомненным ключом он подтверждён ключом) — автор сообщения
                 from_ip: ip.clone(),
+                restored: false,
             };
             let is_new = {
                 let mut c = state.chats.lock().await;
@@ -1039,6 +1040,8 @@ pub(crate) async fn process_frame(
                     if msg.from_me && !restoring.contains(&msg.peer) {
                         continue;
                     }
+                    // метку ставим сами: присланной верить нельзя
+                    msg.restored = msg.from_me;
                     // Delivery state is local to the sender; never inherit it from sync.
                     msg.status.clear();
                     msg.delivered_to.clear();

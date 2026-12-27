@@ -6,6 +6,22 @@
 
 ## [Не выпущено]
 
+## [0.3.56] — 2026-12-27 (hotfix)
+
+### Исправлено
+- Установщик больше не останавливается на ошибке «Error opening file for writing … safedrop-shell-….dll», когда ту же версию ставят поверх. Этот файл меню «Отправить в SafeDrop» держит открытым Проводник.
+
+### Безопасность
+- Голосовые и видео от удалённого контакта больше не принимаются без вопроса.
+- Голосовые и видео без вопроса принимаются только от тех, кому ты писал сам. Раньше хватало «твоих» сообщений, которые вернулись из истории собеседника, а их можно подделать. Если после переустановки переписка вернулась от друга, SafeDrop будет спрашивать, пока ты ему что-нибудь не напишешь.
+- Другой участник звонка не может помешать чужому показу экрана открыться у тебя.
+
+### English
+- The installer no longer stops with "Error opening file for writing … safedrop-shell-….dll" when you install the same version again. Explorer keeps this file open for the "Send to SafeDrop" menu.
+- Voice messages and videos from a contact you deleted are no longer accepted without asking.
+- Voice messages and videos are accepted without asking only from people you have written to yourself. Before, "your" messages restored from the other person's history were enough, and those can be faked. If a chat came back from a friend after a reinstall, SafeDrop asks until you write something to them.
+- Another person in a call can no longer stop someone else's screen share from opening on your side.
+
 ## [0.3.55] — 2026-12-27
 
 ### Добавлено

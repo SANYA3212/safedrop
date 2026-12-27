@@ -1133,7 +1133,7 @@ mod tests {
         ChatMsg {
             id: id.into(), peer: peer.into(), from_me: true, from_nick: "я".into(), text: "привет".into(), ts: String::new(),
             sent_at: 10, image: String::new(), images: vec![], audio: String::new(), forwarded_from: String::new(),
-            status: "sent".into(), delivered_to: vec![], read: false, reply_to: String::new(), edited_at: 0, reactions: vec![], from_ip: String::new(),
+            status: "sent".into(), delivered_to: vec![], read: false, reply_to: String::new(), edited_at: 0, reactions: vec![], from_ip: String::new(), restored: false,
         }
     }
 

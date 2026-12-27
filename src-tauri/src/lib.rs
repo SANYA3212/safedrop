@@ -722,6 +722,7 @@ async fn send_chat(
         edited_at: 0,
         reactions: Vec::new(),
         from_ip: String::new(),
+        restored: false,
     };
     {
         let mut chats = state.chats.lock().await;
@@ -1091,6 +1092,7 @@ async fn send_group_chat(
         edited_at: 0,
         reactions: Vec::new(),
         from_ip: String::new(),
+        restored: false,
     };
     {
         let mut chats = state.chats.lock().await;

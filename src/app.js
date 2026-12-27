@@ -3798,9 +3798,10 @@ let iceOutBuf = [], iceInBuf = []; // кандидаты, пришедшие р�
 // каналами). Без них TURN не пустит пакеты собеседника: напрямую соединение
 // находилось и по встречным проверкам, через сервер — нет. Ждут до минуты.
 // показ остановили, пока он ждал разрешения: открывать его уже незачем
+// (ключ — вместе с адресом: share_id видят все зрители, и чужой показ отметить нельзя)
 const endedShares = new Set();
-function noteEndedShare(id) {
-  endedShares.add(id);
+function noteEndedShare(ip, id) {
+  endedShares.add(`${ip}|${id}`);
   if (endedShares.size > 64) endedShares.delete(endedShares.values().next().value);
 }
 const earlyIce = {};
@@ -5812,7 +5813,7 @@ async function screenAllowed({ ip, call_id, share_id }) {
   let known = false;
   for (const k of keys) { // неоткрытые чаты в окно не загружены — спрашиваем ядро
     const rows = chats[k] || await invoke("get_chat", { peerIp: k }).catch(() => []);
-    if (rows.some((m) => m.from_me)) { known = true; break; }
+    if (rows.some((m) => m.from_me && !m.restored)) { known = true; break; } // restored — вернулось из его же истории
   }
   if (!known) return false;
   if (screenAsks.size || confirmRes) return false; // одно окно за раз, чужой вопрос не перебиваем
@@ -5822,7 +5823,7 @@ async function screenAllowed({ ip, call_id, share_id }) {
   } finally { screenAsks.delete(share_id); }
 }
 async function acceptScreenView(offer) {
-  if (!await screenAllowed(offer) || endedShares.has(offer.share_id)) return;
+  if (!await screenAllowed(offer) || endedShares.has(`${offer.ip}|${offer.share_id}`)) return;
   const { ip, sdp, share_id, label, call_id } = offer;
   const had = views[share_id];
   if (had) {
@@ -8248,7 +8249,7 @@ try {
       return;
     }
     if (t.request) return;
-    noteEndedShare(t.share_id);
+    noteEndedShare(t.ip, t.share_id);
     // закрыть показ может только тот, кто его ведёт (share_id видят все зрители)
     if (views[t.share_id] && views[t.share_id].ip === t.ip) { closeView(t.share_id); renderCallStage(); toast("Демонстрация завершена"); }
   });

@@ -668,6 +668,15 @@ pub struct ChatMsg {
     /// группах). Пусто у своих и у восстановленных из чужой истории.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from_ip: String,
+    /// «Своё» сообщение, вернувшееся из истории собеседника. Прислал его он,
+    /// поэтому это не доказательство, что пользователь ему писал (`wrote_here`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restored: bool,
+}
+
+/// В этом чате пользователь писал сам (вернувшиеся из чужой истории не в счёт).
+pub fn wrote_here(rows: &[ChatMsg]) -> bool {
+    rows.iter().any(|m| m.from_me && !m.restored)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -745,3 +754,24 @@ impl AppState {
     pub fn group_sync_path(&self) -> PathBuf { self.app_dir.join("group-sync.json") }
 }
 
+
+#[cfg(test)]
+mod restored_tests {
+    use super::{wrote_here, ChatMsg};
+
+    fn msg(from_me: bool, restored: bool) -> ChatMsg {
+        serde_json::from_value(serde_json::json!({
+            "id": "1", "peer": "p", "from_me": from_me, "from_nick": "", "text": "", "ts": "", "restored": restored
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn restored_rows_do_not_prove_that_the_user_wrote() {
+        assert!(!wrote_here(&[msg(false, false), msg(true, true)]));
+        assert!(wrote_here(&[msg(true, true), msg(true, false)]));
+        // сообщения прошлых версий метки не имеют
+        let old: ChatMsg = serde_json::from_str(r#"{"id":"1","peer":"p","from_me":true,"from_nick":"","text":"","ts":""}"#).unwrap();
+        assert!(wrote_here(&[old]));
+    }
+}
