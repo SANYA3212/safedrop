@@ -168,7 +168,7 @@ fn same_key_only(addr: &str, all: &[String], key: impl Fn(&str) -> Option<String
 /// Ключ, который устройство за адресом само предъявило нам при входящем
 /// соединении (взаимный TLS), или ID адреса через сервер. Только такой
 /// ключ даёт право считать входящее с адреса — контактом.
-fn verified_key(addr: &str) -> Option<String> {
+pub fn verified_key(addr: &str) -> Option<String> {
     if let Some(id) = crate::relay::id_of(addr) {
         return Some(id.to_string());
     }
@@ -319,6 +319,168 @@ pub fn attach(peers: &mut HashMap<String, Peer>, addr: &str) -> Option<String> {
         }
     }
     Some(owner)
+}
+
+/// Говорит ли адрес от имени контакта. У контакта известен ключ, а у адреса его
+/// нет или он другой — сообщения туда не пойдут (`same_key_only`), значит, и
+/// «в сети» по такому адресу показывать нельзя.
+pub fn speaks_for(p: &Peer, addr: &str) -> bool {
+    p.ip == addr || key_of_peer(p, &key_of).is_none_or(|k| key_of(addr).as_deref() == Some(k.as_str()))
+}
+
+/// Живые адреса, у которых ключ ещё не запомнен, но при проверке они показали
+/// ключ контакта: запомнить (новый прямой адрес друга, известного через сервер).
+/// Адрес, по которому теперь отвечает другое устройство, у контакта убирается.
+pub fn adopt_live(peers: &mut HashMap<String, Peer>, live: &[(String, u64)]) {
+    let keys: HashSet<String> = peers.values().filter_map(|p| key_of_peer(p, &key_of)).collect();
+    for (addr, _) in live {
+        if crate::tls::pin_of(addr).is_none() {
+            if let Some(fp) = crate::tls::seen_key(addr).filter(|fp| keys.contains(fp)) {
+                crate::tls::adopt(addr, &fp);
+            }
+        }
+        let Some(now) = key_of(addr).or_else(|| crate::tls::seen_key(addr)) else { continue };
+        drop_foreign(peers, addr, &now, &key_of);
+    }
+}
+
+fn drop_foreign(peers: &mut HashMap<String, Peer>, addr: &str, now: &str, key: &impl Fn(&str) -> Option<String>) {
+    for p in peers.values_mut().filter(|p| p.ip != addr && p.ips.iter().any(|a| a == addr)) {
+        // ключ контакта — по остальным его адресам
+        let own = addrs_of(p).iter().filter(|a| *a != addr).find_map(|a| key(a));
+        if own.is_some_and(|k| k != now) {
+            p.ips.retain(|a| a != addr);
+        }
+    }
+}
+
+// ---------- обмен прямыми адресами ----------
+
+/// Сколько прямых адресов рассказываем и слушаем.
+const MAX_DIRECT: usize = 8;
+/// Сколько всего адресов помним у контакта.
+const MAX_ADDRS: usize = 16;
+
+/// Мои прямые адреса (LAN, Radmin) для контакта: узнав их через сервер, он
+/// дозовётся и без сервера. Уходят только по зашифрованному соединению.
+pub fn my_direct() -> Vec<String> {
+    if cfg!(target_os = "android") {
+        return Vec::new();
+    }
+    #[cfg(feature = "rig")]
+    if let Ok(s) = std::env::var("SAFEDROP_DIRECT") {
+        return s.split(',').filter(|a| !a.is_empty()).map(str::to_string).collect();
+    }
+    let mut out: Vec<String> = crate::discovery::my_adapters().into_iter().filter(|a| a.up).map(|a| a.ip).collect();
+    out.sort_by_key(|a| !a.starts_with("26.")); // Radmin — первым
+    out.dedup();
+    out.truncate(MAX_DIRECT);
+    out
+}
+
+/// Какие из присланных адресов вообще стоит проверять: домашние и рабочие сети
+/// и те, что лежат в одной сети с нашими адаптерами (Radmin). Любой адрес
+/// интернета контакт нам подсунуть не может.
+fn worth_probing(addrs: &[String], ads: &[crate::discovery::AdapterInfo]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in addrs.iter().take(MAX_DIRECT) {
+        let Ok(v4) = a.parse::<std::net::Ipv4Addr>() else { continue };
+        if cfg!(feature = "rig") && v4.is_loopback() {
+            out.push(v4.to_string());
+            continue;
+        }
+        if v4.is_loopback() || v4.is_multicast() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() {
+            continue;
+        }
+        let near = ads.iter().filter(|x| x.up).any(|x| {
+            let Ok(my) = x.ip.parse::<std::net::Ipv4Addr>() else { return false };
+            let mask = u32::MAX.checked_shl(32 - u32::from(x.prefix.clamp(1, 32))).unwrap_or(0);
+            my != v4 && u32::from(my) & mask == u32::from(v4) & mask
+        });
+        let mine = ads.iter().any(|x| x.ip == *a);
+        let s = v4.to_string();
+        if !mine && (near || v4.is_private()) && !out.contains(&s) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+/// Пора ли снова проверять адрес, который не подошёл: раз в 10 минут или
+/// сразу после смены своей сети.
+fn probe_due(addr: &str, fp: &str, sig: &str) -> bool {
+    static TRIED: Mutex<Option<(String, HashMap<String, Instant>)>> = Mutex::new(None);
+    let Ok(mut g) = TRIED.lock() else { return false };
+    if g.as_ref().is_none_or(|(s, _)| s != sig) {
+        *g = Some((sig.to_string(), HashMap::new()));
+    }
+    let Some((_, m)) = g.as_mut() else { return false };
+    m.retain(|_, at| at.elapsed() < Duration::from_secs(600));
+    let k = format!("{addr}|{fp}");
+    if m.contains_key(&k) {
+        return false;
+    }
+    m.insert(k, Instant::now());
+    true
+}
+
+/// Контакт с ключом `fp` (проверен TLS) сообщил свои прямые адреса. Верим не
+/// словам, а ключу: адрес приклеивается, только если на нём отвечает
+/// устройство с тем же ключом.
+pub async fn learn(app: &tauri::AppHandle, fp: String, addrs: Vec<String>) {
+    use tauri::{Emitter, Manager};
+    if cfg!(target_os = "android") || addrs.is_empty() {
+        return;
+    }
+    let ads = crate::discovery::my_adapters();
+    let sig = crate::discovery::adapter_signature(&ads);
+    let state = app.state::<AppState>();
+    let port = state.settings.lock().await.sig_port;
+    let mut good = Vec::new();
+    for a in worth_probing(&addrs, &ads) {
+        let known = crate::tls::pin_of(&a).is_some();
+        if (known || probe_due(&a, &fp, &sig)) && crate::tls::confirm(&a, port, &fp).await {
+            good.push(a);
+        }
+    }
+    let changed = {
+        let mut g = state.peers.lock().await;
+        let mut changed = false;
+        for a in good {
+            drop_foreign(&mut g, &a, &fp, &key_of);
+            changed |= add_direct(&mut g, &fp, &a, &key_of, |x| seen_within(x, ALIVE_FOR));
+        }
+        changed
+    };
+    if changed {
+        crate::settings::persist_peers(&state);
+        let peers: Vec<Peer> = state.peers.lock().await.values().cloned().collect();
+        let _ = app.emit("safedrop-peers", peers);
+    }
+    merge_now(app).await;
+}
+
+/// Приклеить проверенный прямой адрес к контакту с этим ключом. Если адрес уже
+/// записан отдельным контактом, их склеит `merge_now`.
+fn add_direct(peers: &mut HashMap<String, Peer>, fp: &str, addr: &str, key: &impl Fn(&str) -> Option<String>, alive: impl Fn(&str) -> bool) -> bool {
+    if peers.contains_key(addr) {
+        return false;
+    }
+    let Some(p) = peers.values_mut().find(|p| !p.hidden && key_of_peer(p, key).as_deref() == Some(fp)) else { return false };
+    if p.ips.iter().any(|a| a == addr) {
+        return false;
+    }
+    if !p.ips.contains(&p.ip) {
+        p.ips.insert(0, p.ip.clone());
+    }
+    if p.ips.len() >= MAX_ADDRS {
+        // место занимают старые адреса прежних сетей — убрать самый старый неживой
+        let main = p.ip.clone();
+        let Some(i) = p.ips.iter().position(|a| *a != main && !crate::relay::is_relay(a) && !alive(a)) else { return false };
+        p.ips.remove(i);
+    }
+    p.ips.push(addr.to_string());
+    true
 }
 
 /// Склеить контакты с одним ключом устройства. Возвращает пары
@@ -607,6 +769,46 @@ mod tests {
     }
 
     const K: &str = "aaaa";
+
+    #[test]
+    fn direct_address_joins_the_server_contact_with_the_same_key() {
+        let key = |a: &str| match a { "sd-1" | "10.0.0.5" => Some(K.to_string()), "sd-2" => Some("bbbb".into()), _ => None };
+        let mut peers: HashMap<String, Peer> = ["sd-1", "sd-2"].iter().map(|a| (a.to_string(), peer(a))).collect();
+        assert!(add_direct(&mut peers, K, "10.0.0.5", &key, |_| false));
+        assert!(!add_direct(&mut peers, K, "10.0.0.5", &key, |_| false)); // второй раз — ничего
+        assert_eq!(peers["sd-1"].ips, vec!["sd-1", "10.0.0.5"]);
+        assert_eq!(peers["sd-2"].ips, vec!["sd-2"]);
+        // удалённому контакту адреса не добавляются, незнакомому ключу — тоже
+        peers.get_mut("sd-2").unwrap().hidden = true;
+        assert!(!add_direct(&mut peers, "bbbb", "10.0.0.6", &key, |_| false));
+        assert!(!add_direct(&mut peers, "cccc", "10.0.0.7", &key, |_| false));
+        // список не растёт без конца: уходит старый неживой, главный и живой остаются
+        for i in 0..40 { add_direct(&mut peers, K, &format!("10.0.1.{i}"), &key, |a| a == "10.0.0.5"); }
+        let ips = &peers["sd-1"].ips;
+        assert_eq!(ips.len(), MAX_ADDRS);
+        assert!(ips.contains(&"sd-1".to_string()) && ips.contains(&"10.0.0.5".to_string()) && ips.contains(&"10.0.1.39".to_string()));
+    }
+
+    #[test]
+    fn address_taken_by_another_device_leaves_the_contact() {
+        let key = |a: &str| match a { "sd-1" => Some(K.to_string()), "10.0.0.5" => Some("bbbb".into()), _ => None };
+        let mut p = peer("sd-1");
+        p.ips.push("10.0.0.5".into());
+        let mut peers = HashMap::from([("sd-1".to_string(), p)]);
+        drop_foreign(&mut peers, "10.0.0.5", K, &key); // тот же ключ — адрес остаётся
+        assert_eq!(peers["sd-1"].ips.len(), 2);
+        drop_foreign(&mut peers, "10.0.0.5", "bbbb", &key);
+        assert_eq!(peers["sd-1"].ips, vec!["sd-1"]);
+    }
+
+    #[test]
+    fn advertised_addresses_are_filtered() {
+        let ad = |ip: &str, prefix| crate::discovery::AdapterInfo { name: "x".into(), ip: ip.into(), prefix, up: true };
+        let ads = [ad("26.1.2.3", 8), ad("192.168.1.17", 24)];
+        let list: Vec<String> = ["26.9.9.9", "192.168.1.17", "8.8.8.8", "127.0.0.1", "10.4.4.4", "sd-1", "10.4.4.4"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(worth_probing(&list, &ads), vec!["26.9.9.9", "10.4.4.4"]);
+        assert!(worth_probing(&["26.9.9.9".to_string()], &ads[1..]).is_empty()); // Radmin у нас нет — и не проверяем
+    }
 
     #[test]
     fn own_copies_are_dropped_and_real_contacts_stay() {

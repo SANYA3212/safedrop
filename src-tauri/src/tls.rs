@@ -528,40 +528,74 @@ pub async fn accept(sock: TcpStream) -> std::io::Result<(Stream, PeerAuth)> {
 /// же аккаунтом)? Первое знакомство идёт без ключа, поэтому, не проверив, скан
 /// записал бы его новым контактом. None — выяснить не удалось.
 pub async fn own_device(ip: &str, port: u16) -> Option<bool> {
-    const FRESH: Duration = Duration::from_secs(120);
-    type Seen = HashMap<String, (bool, std::time::Instant)>;
-    static SEEN: OnceLock<Mutex<Seen>> = OnceLock::new();
-    let seen = SEEN.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(id) = crate::relay::id_of(ip) {
         return Some(is_me(id));
     }
     if pin_of(ip).is_some_and(|p| !p.fp.is_empty()) {
         return Some(false); // запомнен чужой ключ (свой не запоминается)
     }
-    let old = seen.lock().ok().and_then(|m| m.get(ip).copied());
-    if let Some((own, _)) = old.filter(|(_, at)| at.elapsed() < FRESH) {
-        return Some(own);
+    let old = seen().lock().ok().and_then(|m| m.get(ip).cloned());
+    if let Some((fp, _)) = old.as_ref().filter(|(_, at)| at.elapsed() < SEEN_FRESH) {
+        return Some(is_me(fp));
     }
-    let Some(own) = probe_own(ip, port).await else {
-        return old.filter(|(own, _)| *own).map(|(own, _)| own);
-    };
-    if let Ok(mut m) = seen.lock() {
-        m.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(3600));
-        m.insert(ip.to_string(), (own, std::time::Instant::now()));
+    match probe(ip, port).await {
+        Some(fp) => Some(is_me(&fp)),
+        None => old.filter(|(fp, _)| is_me(fp)).map(|_| true),
     }
-    Some(own)
 }
 
-/// Свой ключ при этом не показываем: незнакомый компьютер запомнил бы его и
-/// отклонил бы наше первое «привет», которое идёт ещё без шифрования.
-async fn probe_own(ip: &str, port: u16) -> Option<bool> {
+const SEEN_FRESH: Duration = Duration::from_secs(120);
+
+/// Какой ключ показал прямой адрес при проверке (пусто — без TLS) и когда.
+fn seen() -> &'static Mutex<HashMap<String, (String, std::time::Instant)>> {
+    static SEEN: OnceLock<Mutex<HashMap<String, (String, std::time::Instant)>>> = OnceLock::new();
+    SEEN.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Ключ, который прямой адрес показал при недавней проверке.
+pub fn seen_key(ip: &str) -> Option<String> {
+    seen().lock().ok()?.get(ip).filter(|(fp, at)| !fp.is_empty() && at.elapsed() < SEEN_FRESH).map(|(fp, _)| fp.clone())
+}
+
+/// Проверить прямой адрес: отвечает ли на нём устройство с ключом `fp`. Да —
+/// ключ запоминается за адресом, и дальше с ним только TLS с этим ключом.
+/// Уже запомненный за адресом другой ключ не меняется.
+pub async fn confirm(ip: &str, port: u16, fp: &str) -> bool {
+    if let Some(p) = pin_of(ip) {
+        return p.fp == fp;
+    }
+    probe(ip, port).await.as_deref() == Some(fp) && adopt(ip, fp)
+}
+
+/// Запомнить за адресом ключ, который он только что доказал.
+pub fn adopt(ip: &str, fp: &str) -> bool {
+    !fp.is_empty() && check_outbound(ip, fp).is_ok()
+}
+
+/// Ключ устройства за прямым адресом (пусто — отвечает без TLS).
+async fn probe(ip: &str, port: u16) -> Option<String> {
+    let fp = probe_key(ip, port).await?;
+    if !fp.is_empty() && !is_me(&fp) {
+        // умеет TLS: и первое «привет» пойдёт зашифрованным. Открытое отклонил бы
+        // тот, кто наш ключ уже помнит, а мы его — нет
+        if let Ok(mut set) = peers().lock() { set.insert(ip.to_string()); }
+    }
+    if let Ok(mut m) = seen().lock() {
+        m.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(3600));
+        m.insert(ip.to_string(), (fp.clone(), std::time::Instant::now()));
+    }
+    Some(fp)
+}
+
+/// Свой ключ при этом не показываем: мы ещё не знаем, кто там.
+async fn probe_key(ip: &str, port: u16) -> Option<String> {
     let limit = Duration::from_secs(2);
     let sock = tokio::time::timeout(limit, TcpStream::connect(format!("{ip}:{port}"))).await.ok()?.ok()?;
     let name = rustls::pki_types::ServerName::try_from(SERVER_NAME).ok()?;
     let connector = tokio_rustls::TlsConnector::from(anonymous_config()?);
     match tokio::time::timeout(limit, connector.connect(name.to_owned(), sock)).await.ok()? {
-        Ok(tls) => Some(tls.get_ref().1.peer_certificates().and_then(|c| c.first()).is_some_and(|c| is_me(&fp_of(c)))),
-        Err(_) => Some(false), // старая версия без TLS: своего ключа там нет
+        Ok(tls) => Some(tls.get_ref().1.peer_certificates().and_then(|c| c.first()).map(|c| fp_of(c)).unwrap_or_default()),
+        Err(_) => Some(String::new()), // старая версия без TLS
     }
 }
 

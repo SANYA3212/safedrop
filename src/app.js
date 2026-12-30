@@ -78,6 +78,7 @@ const HUMAN_ERRORS = [
   [/os error 1006[45]|os error 10051|network is unreachable|host is unreachable|no route/i, "Нет пути до друга по сети. Проверь Radmin VPN или локальную сеть."],
   [/os error 1005[34]|connection reset|broken pipe|connection aborted|unexpected eof/i, "Связь оборвалась. Попробуй ещё раз."],
   [/контакт сейчас не подключён к серверу/i, "Друг сейчас не подключён к серверу. Сообщение уйдёт, когда он появится."],
+  [/прямой адрес контакта неизвестен/i, "Сервер SafeDrop недоступен, а прямого адреса этого друга ещё нет. Включите оба Radmin VPN или подождите сервер."],
   [/нет связи с сервером/i, "Нет связи с сервером SafeDrop — пока работаем напрямую (LAN, Radmin)."],
   [/ключ собеседника не совпал|чужой ключ|key mismatch|ключ.*не совпал/i, "Ключ друга сменился. Проверь код безопасности в его карточке, прежде чем продолжать."],
   [/os error 5\b|access is denied|отказано в доступе \(os/i, "Нет доступа к файлу или папке. Закрой программу, которая его держит, или выбери другую папку."],
@@ -7744,6 +7745,8 @@ function markTextMatches(el, q) {
 
 // ---------- рендеринг сети: мои адаптеры + скан ----------
 function adapterKeyOf(name, ip) { return `${name}|${ip}`; }
+// адаптер в настройке скана узнаём по имени: адрес роутер может выдать новый
+const adapterNameOf = (key) => key.slice(0, key.lastIndexOf("|"));
 async function renderMyAdapters() {
   const host = $("#my-adapters-list");
   if (!host) return;
@@ -7783,12 +7786,12 @@ function renderScanUI() {
     });
   }
   if (!host) return;
-  const allowed = settings.scan_adapters || [];
+  const allowed = (settings.scan_adapters || []).map(adapterNameOf);
   invoke("get_my_adapters").then((ads) => {
     if (!ads.length) { host.innerHTML = "<div class=\"muted\">Адаптеры не найдены</div>"; return; }
     host.innerHTML = ads.map((a) => {
       const key = adapterKeyOf(a.name, a.ip);
-      const on = allowed.length === 0 ? a.up : allowed.includes(key);
+      const on = allowed.length === 0 ? a.up : allowed.includes(a.name);
       return `<label class="check scan-adapter-check"><input type="checkbox" data-key="${esc(key)}" ${on ? "checked" : ""} /> ${a.up ? '<span style="color:#3ddc84">●</span>' : '<span style="color:#666">○</span>'} ${esc(a.name)} <span class="muted">${esc(a.ip)}</span></label>`;
     }).join("");
     host.querySelectorAll("input[data-key]").forEach((box) => {
@@ -7798,12 +7801,13 @@ function renderScanUI() {
         let list = ((settings.scan_adapters || []).length ? settings.scan_adapters.slice() : activeKeys.slice());
         const k = box.dataset.key;
         if (box.checked) {
-          if (!list.includes(k)) list.push(k);
+          list = list.filter((x) => adapterNameOf(x) !== adapterNameOf(k));
+          list.push(k);
         } else {
-          list = list.filter((x) => x !== k);
+          list = list.filter((x) => adapterNameOf(x) !== adapterNameOf(k));
         }
         // все активные включены → авто-режим (пустой список)
-        const allOn = activeKeys.length && activeKeys.every((x) => list.includes(x));
+        const allOn = activeKeys.length && activeKeys.every((x) => list.some((y) => adapterNameOf(y) === adapterNameOf(x)));
         settings.scan_adapters = allOn ? [] : list;
         invoke("save_settings", { settings }).catch(() => {});
         renderScanUI();

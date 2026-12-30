@@ -1,6 +1,6 @@
 [package]
 name = "safedrop-server"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "SafeDrop relay server: forwards encrypted connections between SafeDrop clients and relays calls (TURN)"
 license-file = "../LICENSE"

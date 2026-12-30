@@ -753,7 +753,8 @@ pub async fn open(addr: &str, port: u16) -> Result<TcpStream, String> {
             return Err("режим «через сервер» выключен".into());
         }
         if g.state != "online" {
-            return Err("нет связи с сервером SafeDrop".into());
+            // прямые адреса `ident::route` ставит раньше: сюда доходят, когда их нет
+            return Err("нет связи с сервером SafeDrop, а прямой адрес контакта неизвестен".into());
         }
         let kind = if port == g.sig_port {
             proto::PORT_SIG

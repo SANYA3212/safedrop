@@ -1,6 +1,6 @@
 [package]
 name = "safedrop"
-version = "0.3.56"
+version = "0.3.57"
 description = "SafeDrop — P2P обмен файлами через Radmin VPN"
 edition = "2021"
 
@@ -68,6 +68,8 @@ webview2-com = "0.39"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# только для проверки нескольких копий на одном ПК: прямые адреса из SAFEDROP_DIRECT
+rig = []
 
 
 [target.'cfg(target_os = "android")'.dependencies]

@@ -141,6 +141,20 @@ impl Quota {
         // не Allocate с нового адреса — пропускаем (это не новое выделение), но не учитываем
         !alloc
     }
+
+    /// Выделение адреса `src` закрыто (звонок кончился или истёк срок): место
+    /// свободно сразу. Иначе несколько коротких звонков за `ALLOC_IDLE`
+    /// занимали весь предел, и следующие не соединялись.
+    fn release(&mut self, who: &str, src: SocketAddr) {
+        for key in [who.to_string(), format!("ip:{}", src.ip())] {
+            if let Some(addrs) = self.0.get_mut(&key) {
+                addrs.remove(&src);
+                if addrs.is_empty() {
+                    self.0.remove(&key);
+                }
+            }
+        }
+    }
 }
 
 pub async fn start(port: u16, public_ip: Ipv4Addr, min_port: u16, max_port: u16) -> Result<Turn, String> {
@@ -152,7 +166,18 @@ pub async fn start(port: u16, public_ip: Ipv4Addr, min_port: u16, max_port: u16)
         .await
         .map_err(|e| format!("TURN: UDP {port}: {e}"))?;
     let live: Live = Arc::new(Mutex::new(HashSet::new()));
-    let guard = GuardConn { sock, public_ip, secret: secret.clone(), lim: Mutex::new(Limiter::default()), quota: Mutex::new(Quota::default()) };
+    let quota = Arc::new(Mutex::new(Quota::default()));
+    let guard = GuardConn { sock, public_ip, secret: secret.clone(), lim: Mutex::new(Limiter::default()), quota: quota.clone() };
+    // о закрытых выделениях сообщает сама библиотека: по запросу клиента судить
+    // нельзя — она могла его отклонить, а место в квоте уже освободилось бы
+    let (closed_tx, mut closed_rx) = tokio::sync::mpsc::channel::<turn::allocation::AllocationInfo>(64);
+    tokio::spawn(async move {
+        while let Some(a) = closed_rx.recv().await {
+            if let Some((_, who)) = parse_user(&a.username) {
+                quota.lock().unwrap_or_else(|e| e.into_inner()).release(who, a.five_tuple.src_addr);
+            }
+        }
+    });
     let server = Server::new(ServerConfig {
         conn_configs: vec![ConnConfig {
             conn: Arc::new(guard),
@@ -161,7 +186,7 @@ pub async fn start(port: u16, public_ip: Ipv4Addr, min_port: u16, max_port: u16)
         realm: REALM.into(),
         auth_handler: Arc::new(UserAuth { secret: secret.clone() }),
         channel_bind_timeout: Duration::from_secs(0),
-        alloc_close_notify: None,
+        alloc_close_notify: Some(closed_tx),
     })
     .await
     .map_err(|e| format!("TURN: {e}"))?;
@@ -415,7 +440,7 @@ const REALM: &str = "safedrop";
 struct GuardConn {
     sock: tokio::net::UdpSocket,
     public_ip: Ipv4Addr,
-    quota: Mutex<Quota>,
+    quota: Arc<Mutex<Quota>>,
     secret: String,
     lim: Mutex<Limiter>,
 }
@@ -673,6 +698,14 @@ mod tests {
         // не Allocate с незнакомого адреса — пропускается, но не учитывается
         assert!(q2.allow("k99", "10.9.9.9:9999".parse().unwrap(), false, now));
         assert!(!q2.allow("k99", "10.9.9.9:9999".parse().unwrap(), true, now));
+        // закончившийся звонок освобождает место сразу и не оставляет пустых записей
+        let mut q3 = Quota::default();
+        for i in 0..100u16 {
+            let a = SocketAddr::from(([10, 0, 0, 2], 6000 + i));
+            assert!(q3.allow("u3", a, true, now), "звонок {i}");
+            q3.release("u3", a);
+        }
+        assert!(q3.0.is_empty());
         // освободилось по времени
         assert!(q.allow("u1", "10.0.0.1:7000".parse().unwrap(), true, now + ALLOC_IDLE + Duration::from_secs(1)));
     }

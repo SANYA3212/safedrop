@@ -542,6 +542,7 @@ export const EN = {
 "Нет получателей в сети": "No recipients online",
 "Нет пути до друга по сети. Проверь Radmin VPN или локальную сеть.": "No route to your friend on the network. Check Radmin VPN or the local network.",
 "Нет связи с сервером": "No connection to the server",
+"Сервер SafeDrop недоступен, а прямого адреса этого друга ещё нет. Включите оба Radmin VPN или подождите сервер.": "The SafeDrop server is unavailable, and there is no direct address for this friend yet. Turn on Radmin VPN on both sides or wait for the server.",
 "Нет связи с сервером SafeDrop — пока работаем напрямую (LAN, Radmin).": "No connection to the SafeDrop server — working directly for now (LAN, Radmin).",
 "Низкое (720p · для слабого канала)": "Low (720p · for a slow link)",
 "Ник": "Nickname",

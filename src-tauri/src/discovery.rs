@@ -22,6 +22,7 @@ pub struct AdapterInfo {
 fn usable_v4(v4: Ipv4Addr) -> bool {
     let o = v4.octets();
     // skip loopback / multicast / reserved / link-local 169.254.*
+    if cfg!(feature = "rig") && o[0] == 127 { return true; }
     !(o[0] == 127 || o[0] >= 224 || (o[0] == 169 && o[1] == 254))
 }
 

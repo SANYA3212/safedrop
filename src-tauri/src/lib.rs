@@ -247,8 +247,10 @@ async fn ping_peer(ip: String, port: u16) -> Result<Option<u64>, String> {
     Ok(discovery::tcp_ping(&ip, port, 1200).await)
 }
 
-fn adapter_key(a: &discovery::AdapterInfo) -> String {
-    format!("{}|{}", a.name, a.ip)
+/// Адаптер в настройке скана узнаётся по имени: адрес роутер выдаёт заново, и
+/// выбранная сеть молча выпадала из скана.
+fn adapter_allowed(list: &[String], a: &discovery::AdapterInfo) -> bool {
+    list.is_empty() || list.iter().any(|k| k.rsplit_once('|').map_or(k.as_str(), |(name, _)| name) == a.name)
 }
 
 /// Полный обход подсетей в спокойном режиме — не чаще, чем раз в столько.
@@ -400,11 +402,7 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
     let ads = {
         let s = state.settings.lock().await;
         let mut list = ads_all;
-        if !s.scan_adapters.is_empty() {
-            let allowed: std::collections::HashSet<String> =
-                s.scan_adapters.iter().cloned().collect();
-            list.retain(|a| allowed.contains(&adapter_key(a)));
-        }
+        list.retain(|a| adapter_allowed(&s.scan_adapters, a));
         list
     };
     let (port, manual, known): (u16, Vec<String>, Vec<String>) = {
@@ -450,6 +448,8 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
         // зачищаем ранее пролезшие свои адреса
         g.retain(|ip, _| !mine.contains(ip));
         for (ip, _) in own.iter().filter(|(_, v)| **v == Some(true)) { ident::drop_own_addr(&mut g, ip); }
+        // новый прямой адрес друга, известного через сервер, узнаём по ключу
+        ident::adopt_live(&mut g, &live);
         let now = chrono::Local::now().format("%H:%M:%S").to_string();
         // Проба файлового порта короткая (450 мс) и иногда не успевает; контакт,
         // с которым только что был живой обмен, по одной неудачной пробе не гасим.
@@ -464,7 +464,7 @@ async fn refresh_live_inner(app: &tauri::AppHandle, state: &tauri::State<'_, App
             // контакт ищется по первичному адресу, по любому из его адресов и по
             // ключу устройства (новый адрес знакомого компьютера — тот же контакт)
             if let Some(key) = ident::attach(&mut g, ip) {
-                if let Some(p) = g.get_mut(&key) {
+                if let Some(p) = g.get_mut(&key).filter(|p| ident::speaks_for(p, ip)) {
                     // у контакта несколько живых адресов — показываем лучший
                     p.ping_ms = Some(if p.online { p.ping_ms.map_or(*ping, |old| old.min(*ping)) } else { *ping });
                     p.online = true;
@@ -3326,6 +3326,8 @@ pub fn run() {
                     let changed = state.last_adapter_sig.lock().map(|s| *s != sig).unwrap_or(true);
                     if changed {
                         want_full = true; // смена сети: обойти заново, как только можно
+                        // и рассказать контактам новые прямые адреса
+                        tauri::async_runtime::spawn(signal::announce_all(handle2.clone()));
                     }
                     if !changed && tick % 2 != 0 {
                         continue; // steady state: check every 30s

@@ -53,9 +53,9 @@ fn group_call_state_ok(group: &str, session: &str, name: &str, initiator: &str, 
 #[serde(tag = "kind")]
 pub(crate) enum Frame {
     #[serde(rename = "hello")]
-    Hello { nickname: String, avatar: String, device: String, #[serde(default)] file_confirm: bool, #[serde(default)] chat_ack: bool, #[serde(default)] watch: bool, #[serde(default)] version: String, #[serde(default)] group_sync: GroupSyncState },
+    Hello { nickname: String, avatar: String, device: String, #[serde(default)] file_confirm: bool, #[serde(default)] chat_ack: bool, #[serde(default)] watch: bool, #[serde(default)] version: String, #[serde(default)] group_sync: GroupSyncState, /* прямые адреса отправителя */ #[serde(default)] addrs: Vec<String> },
     #[serde(rename = "hello-reply")]
-    HelloReply { nickname: String, avatar: String, device: String, #[serde(default)] file_confirm: bool, #[serde(default)] chat_ack: bool, #[serde(default)] watch: bool, #[serde(default)] version: String, #[serde(default)] group_sync: GroupSyncState },
+    HelloReply { nickname: String, avatar: String, device: String, #[serde(default)] file_confirm: bool, #[serde(default)] chat_ack: bool, #[serde(default)] watch: bool, #[serde(default)] version: String, #[serde(default)] group_sync: GroupSyncState, /* прямые адреса отправителя */ #[serde(default)] addrs: Vec<String> },
     #[serde(rename = "group-sync")]
     GroupSync { #[serde(default)] state: GroupSyncState },
     #[serde(rename = "chat")]
@@ -707,6 +707,8 @@ pub(crate) async fn process_frame(
     let state: tauri::State<'_, AppState> = app.state();
     // один компьютер — один контакт: с какого бы из его адресов ни пришло
     // (ключ проверен TLS ещё до разбора кадра), это его чат и его профиль
+    // ключ, который устройство за этим адресом само предъявило
+    let sender_key = crate::ident::verified_key(&ip);
     let ip = crate::ident::canon(&state, &ip).await;
     let now = chrono::Local::now().format("%H:%M").to_string();
 
@@ -728,7 +730,7 @@ pub(crate) async fn process_frame(
     }
 
     match frame {
-        Frame::Hello { nickname, avatar, device, file_confirm, chat_ack, watch, version, group_sync } => {
+        Frame::Hello { nickname, avatar, device, file_confirm, chat_ack, watch, version, group_sync, addrs } => {
             merge_group_sync(app, group_sync, Some(&ip)).await;
             let avatar = trim_avatar(&avatar);
             {
@@ -772,7 +774,7 @@ pub(crate) async fn process_frame(
                 let groups = state.groups.lock().await.clone();
                 sync_for(&state.group_sync.lock().await.clone(), &groups, &addrs)
             };
-            let reply = serde_json::json!({"kind":"hello-reply","nickname":nn,"avatar":av,"device":dev,"file_confirm":true,"chat_ack":true,"watch":true,"version":crate::app_version(),"group_sync":group_sync});
+            let reply = serde_json::json!({"kind":"hello-reply","nickname":nn,"avatar":av,"device":dev,"file_confirm":true,"chat_ack":true,"watch":true,"version":crate::app_version(),"group_sync":group_sync,"addrs":direct_for(&state, &ip, sender_key.is_some()).await});
             let mut out = serde_json::to_string(&reply).unwrap_or_default();
             out.push('\n');
             // write back on same stream
@@ -781,8 +783,12 @@ pub(crate) async fn process_frame(
             let app2 = app.clone();
             let ip2 = ip.clone();
             tokio::spawn(async move { flush_pending_for_peer(&app2, &ip2, true).await; });
+            if let Some(fp) = sender_key {
+                let app2 = app.clone();
+                tokio::spawn(async move { crate::ident::learn(&app2, fp, addrs).await; });
+            }
         }
-        Frame::HelloReply { nickname, avatar, device, file_confirm, chat_ack, watch: _, version: _, group_sync } => {
+        Frame::HelloReply { nickname, avatar, device, file_confirm, chat_ack, watch: _, version: _, group_sync, addrs: _ } => {
             // only happens on client side reading; ignore on server
             let _ = (nickname, avatar, device, file_confirm, chat_ack);
             merge_group_sync(app, group_sync, Some(&ip)).await;
@@ -1903,6 +1909,16 @@ pub async fn retry_pending(app: &AppHandle) {
     }
 }
 
+/// Мои прямые адреса для «привета» — только по проверенному зашифрованному
+/// соединению (`keyed`) и не удалённому контакту.
+async fn direct_for(state: &AppState, ip: &str, keyed: bool) -> Vec<String> {
+    let owner = crate::ident::owner(state, ip).await;
+    if !keyed || !state.peers.lock().await.get(&owner).is_some_and(|p| !p.hidden) {
+        return Vec::new();
+    }
+    crate::ident::my_direct()
+}
+
 /// Announce our profile to one peer; updates peer entry from reply.
 pub async fn announce_to(app: &AppHandle, ip: &str) {
     let state: tauri::State<'_, AppState> = app.state();
@@ -1922,7 +1938,10 @@ pub async fn announce_to(app: &AppHandle, ip: &str) {
         let groups = state.groups.lock().await.clone();
         sync_for(&state.group_sync.lock().await.clone(), &groups, &addrs)
     };
-    let v = serde_json::json!({"kind":"hello","nickname":nn,"avatar":av,"device":dev,"file_confirm":true,"chat_ack":true,"watch":true,"version":crate::app_version(),"group_sync":group_sync});
+    // ключ адреса известен — соединение будет только с ним и зашифрованным
+    let peer_key = crate::ident::key_of(ip);
+    let addrs = direct_for(&state, ip, peer_key.is_some()).await;
+    let v = serde_json::json!({"kind":"hello","nickname":nn,"avatar":av,"device":dev,"file_confirm":true,"chat_ack":true,"watch":true,"version":crate::app_version(),"group_sync":group_sync,"addrs":addrs});
     let reply = match send_frame(ip, port, v.clone(), true).await {
         Ok(Some(r)) => Some(r),
         _ if udp_on => crate::quic::send_frame_quic(ip, udp_port, v, true).await.ok().flatten(),
@@ -1942,6 +1961,11 @@ pub async fn announce_to(app: &AppHandle, ip: &str) {
                     .and_then(|value| serde_json::from_value::<GroupSyncState>(value).ok())
                     .unwrap_or_default();
                 merge_group_sync(app, remote_group_sync, Some(ip)).await;
+                if let (Some(fp), Some(list)) = (peer_key, reply.get("addrs").and_then(|x| x.as_array())) {
+                    let list = list.iter().take(16).filter_map(|x| x.as_str()).map(str::to_string).collect();
+                    let app2 = app.clone();
+                    tokio::spawn(async move { crate::ident::learn(&app2, fp, list).await; });
+                }
                 let nn = reply.get("nickname").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let av = reply.get("avatar").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let dev = reply.get("device").and_then(|x| x.as_str()).unwrap_or("").to_string();
