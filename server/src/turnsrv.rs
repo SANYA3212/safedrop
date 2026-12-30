@@ -166,18 +166,18 @@ pub async fn start(port: u16, public_ip: Ipv4Addr, min_port: u16, max_port: u16)
         .await
         .map_err(|e| format!("TURN: UDP {port}: {e}"))?;
     let live: Live = Arc::new(Mutex::new(HashSet::new()));
-    let quota = Arc::new(Mutex::new(Quota::default()));
-    let guard = GuardConn { sock, public_ip, secret: secret.clone(), lim: Mutex::new(Limiter::default()), quota: quota.clone() };
     // о закрытых выделениях сообщает сама библиотека: по запросу клиента судить
-    // нельзя — она могла его отклонить, а место в квоте уже освободилось бы
-    let (closed_tx, mut closed_rx) = tokio::sync::mpsc::channel::<turn::allocation::AllocationInfo>(64);
-    tokio::spawn(async move {
-        while let Some(a) = closed_rx.recv().await {
-            if let Some((_, who)) = parse_user(&a.username) {
-                quota.lock().unwrap_or_else(|e| e.into_inner()).release(who, a.five_tuple.src_addr);
-            }
-        }
-    });
+    // нельзя — она могла его отклонить, а место в квоте уже освободилось бы.
+    // Очередь не короче числа портов: закрытие не ждёт, пока её разберут
+    let (closed_tx, closed_rx) = tokio::sync::mpsc::channel((max_port - min_port) as usize + 64);
+    let guard = GuardConn {
+        sock,
+        public_ip,
+        secret: secret.clone(),
+        lim: Mutex::new(Limiter::default()),
+        quota: Mutex::new(Quota::default()),
+        closed: Mutex::new(closed_rx),
+    };
     let server = Server::new(ServerConfig {
         conn_configs: vec![ConnConfig {
             conn: Arc::new(guard),
@@ -440,9 +440,25 @@ const REALM: &str = "safedrop";
 struct GuardConn {
     sock: tokio::net::UdpSocket,
     public_ip: Ipv4Addr,
-    quota: Arc<Mutex<Quota>>,
+    quota: Mutex<Quota>,
+    /// закрытые выделения, ещё не снятые с учёта (см. `settle`)
+    closed: Mutex<tokio::sync::mpsc::Receiver<turn::allocation::AllocationInfo>>,
     secret: String,
     lim: Mutex<Limiter>,
+}
+
+impl GuardConn {
+    /// Снять с учёта закрытые выделения. Делается до проверки очередного
+    /// запроса, а не отдельной задачей: иначе запоздалое «закрыто» сняло бы с
+    /// учёта новое выделение с того же адреса.
+    fn settle(&self) {
+        let mut rx = self.closed.lock().unwrap_or_else(|e| e.into_inner());
+        while let Ok(a) = rx.try_recv() {
+            if let Some((_, who)) = parse_user(&a.username) {
+                self.quota.lock().unwrap_or_else(|e| e.into_inner()).release(who, a.five_tuple.src_addr);
+            }
+        }
+    }
 }
 
 #[async_trait]
@@ -458,6 +474,7 @@ impl Conn for GuardConn {
     async fn recv_from(&self, buf: &mut [u8]) -> webrtc_util::Result<(usize, SocketAddr)> {
         loop {
             let (n, src) = self.sock.recv_from(buf).await?;
+            self.settle();
             match verdict(&buf[..n], self.public_ip, Some(&self.secret)) {
                 Verdict::Pass => return Ok((n, src)),
                 Verdict::Signed { who, alloc } => {

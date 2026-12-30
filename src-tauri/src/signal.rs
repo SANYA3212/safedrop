@@ -783,9 +783,11 @@ pub(crate) async fn process_frame(
             let app2 = app.clone();
             let ip2 = ip.clone();
             tokio::spawn(async move { flush_pending_for_peer(&app2, &ip2, true).await; });
-            if let Some(fp) = sender_key {
+            if let Some(fp) = sender_key.filter(|_| !addrs.is_empty()) {
                 let app2 = app.clone();
-                tokio::spawn(async move { crate::ident::learn(&app2, fp, addrs).await; });
+                if swaps_direct(&state, &ip).await {
+                    tokio::spawn(async move { crate::ident::learn(&app2, fp, addrs).await; });
+                }
             }
         }
         Frame::HelloReply { nickname, avatar, device, file_confirm, chat_ack, watch: _, version: _, group_sync, addrs: _ } => {
@@ -1910,13 +1912,22 @@ pub async fn retry_pending(app: &AppHandle) {
 }
 
 /// Мои прямые адреса для «привета» — только по проверенному зашифрованному
-/// соединению (`keyed`) и не удалённому контакту.
+/// соединению (`keyed`) и только знакомому (`swaps_direct`).
 async fn direct_for(state: &AppState, ip: &str, keyed: bool) -> Vec<String> {
+    if keyed && swaps_direct(state, ip).await { crate::ident::my_direct() } else { Vec::new() }
+}
+
+/// Обмениваться ли прямыми адресами: доверенный или тот, кому пользователь
+/// писал сам. Самого контакта мало: любой, кто зашёл на тот же сервер,
+/// появляется в списке без спроса — ему незачем знать наш домашний адрес, а
+/// нам — проверять адреса, которые он пришлёт.
+async fn swaps_direct(state: &AppState, ip: &str) -> bool {
     let owner = crate::ident::owner(state, ip).await;
-    if !keyed || !state.peers.lock().await.get(&owner).is_some_and(|p| !p.hidden) {
-        return Vec::new();
-    }
-    crate::ident::my_direct()
+    let (hidden, trusted) = match state.peers.lock().await.get(&owner) {
+        Some(p) => (p.hidden, p.trusted),
+        None => return false,
+    };
+    !hidden && (trusted || crate::transfer::known_chat_peer(state, &owner).await)
 }
 
 /// Announce our profile to one peer; updates peer entry from reply.
@@ -1964,7 +1975,9 @@ pub async fn announce_to(app: &AppHandle, ip: &str) {
                 if let (Some(fp), Some(list)) = (peer_key, reply.get("addrs").and_then(|x| x.as_array())) {
                     let list = list.iter().take(16).filter_map(|x| x.as_str()).map(str::to_string).collect();
                     let app2 = app.clone();
-                    tokio::spawn(async move { crate::ident::learn(&app2, fp, list).await; });
+                    if swaps_direct(&state, ip).await {
+                        tokio::spawn(async move { crate::ident::learn(&app2, fp, list).await; });
+                    }
                 }
                 let nn = reply.get("nickname").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let av = reply.get("avatar").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -2128,6 +2141,31 @@ pub async fn announce_all(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::is_data_image;
+
+    /// Прямые адреса — не любому из списка, а доверенному или тому, кому писали.
+    #[tokio::test]
+    async fn direct_addresses_only_for_people_the_user_knows() {
+        use super::swaps_direct;
+        let st = crate::state::AppState::new(std::env::temp_dir());
+        let ip = "10.9.8.7";
+        assert!(!swaps_direct(&st, ip).await, "не контакт");
+        let peer: crate::state::Peer = serde_json::from_value(serde_json::json!({"ip": ip, "nickname": "Анна"})).unwrap();
+        st.peers.lock().await.insert(ip.into(), peer);
+        assert!(!swaps_direct(&st, ip).await, "сам появился в списке");
+        let row = |me: bool| serde_json::from_value::<crate::state::ChatMsg>(serde_json::json!({"id":"1","peer":ip,"from_me":me,"from_nick":"","text":"","ts":""})).unwrap();
+        st.chats.lock().await.insert(ip.into(), vec![row(false)]);
+        assert!(!swaps_direct(&st, ip).await, "писал только он");
+        st.chats.lock().await.get_mut(ip).unwrap().push(row(true));
+        assert!(swaps_direct(&st, ip).await, "ему писали");
+        st.peers.lock().await.get_mut(ip).unwrap().hidden = true;
+        assert!(!swaps_direct(&st, ip).await, "удалён");
+        st.chats.lock().await.clear();
+        let mut g = st.peers.lock().await;
+        let p = g.get_mut(ip).unwrap();
+        (p.hidden, p.trusted) = (false, true);
+        drop(g);
+        assert!(swaps_direct(&st, ip).await, "доверенный");
+    }
 
     #[test]
     fn call_resume_frames_match_the_page() {

@@ -9,7 +9,7 @@
 ## [0.3.57] — 2026-12-30
 
 ### Исправлено
-- Если сервер недоступен, сообщения, картинки, файлы и звонки снова идут напрямую. Раньше друг, с которым познакомились через сервер, без сервера был недоступен: SafeDrop не знал его прямого адреса. Теперь компьютеры сами сообщают друг другу адреса в домашней сети и Radmin, пока сервер работает. Нужна новая версия у обоих, и оба должны хотя бы раз побыть на сервере одновременно. Без сервера нужна общая сеть: Radmin VPN или одна домашняя.
+- Если сервер недоступен, сообщения, картинки, файлы и звонки снова идут напрямую. Раньше друг, с которым познакомились через сервер, без сервера был недоступен: SafeDrop не знал его прямого адреса. Теперь компьютеры сами сообщают друг другу адреса в домашней сети и Radmin, пока сервер работает. Нужна новая версия у обоих, вы должны были переписываться и хотя бы раз побыть на сервере одновременно. Без сервера нужна общая сеть: Radmin VPN или одна домашняя.
 - Друг больше не показывается «в сети» по адресу, на который нельзя отправить сообщение.
 - Если скан нашёл в сети друга, который уже есть в контактах через сервер, второй контакт не появляется.
 - Выбранный для скана адаптер больше не выпадает из скана, когда роутер выдал компьютеру новый адрес.
@@ -17,16 +17,16 @@
 - Сервер (версия 0.1.1): закончившийся звонок сразу освобождает своё место. Раньше сервер помнил его ещё десять минут, и после нескольких коротких звонков подряд следующий мог не соединиться.
 
 ### Безопасность
-- Присланному адресу SafeDrop не верит на слово: он запоминается, только если на нём отвечает компьютер с тем же ключом. Свои адреса SafeDrop отправляет только контактам и только по зашифрованному соединению.
+- Присланному адресу SafeDrop не верит на слово: он запоминается, только если на нём отвечает компьютер с тем же ключом. Адресами SafeDrop обменивается только с теми, кому ты писал сам или кого отметил звёздочкой, и только по зашифрованному соединению. Кто просто зашёл на тот же сервер, их не получит.
 - Первое знакомство по прямому адресу теперь тоже идёт по зашифрованному соединению, если у друга версия 0.3.26 или новее.
 
 ### English
-- When the server is unavailable, messages, pictures, files and calls go directly again. Before, a friend you met through the server could not be reached without it, because SafeDrop did not know their direct address. Now the computers tell each other their home network and Radmin addresses while the server is up. Both sides need the new version and must be on the server at the same time at least once. Without the server you still need a shared network: Radmin VPN or the same home network.
+- When the server is unavailable, messages, pictures, files and calls go directly again. Before, a friend you met through the server could not be reached without it, because SafeDrop did not know their direct address. Now the computers tell each other their home network and Radmin addresses while the server is up. Both sides need the new version, must have written to each other, and must be on the server at the same time at least once. Without the server you still need a shared network: Radmin VPN or the same home network.
 - A friend is no longer shown as online at an address that messages cannot be sent to.
 - If a scan finds a friend who is already in your contacts through the server, no second contact appears.
 - The network adapter you chose for scanning no longer drops out of the scan when the router gives the computer a new address.
 - If there is no direct address for a friend and the server is unavailable, SafeDrop now says so.
-- SafeDrop does not take a received address on trust: it is remembered only if a computer with the same key answers there. Your own addresses are sent only to contacts and only over an encrypted connection.
+- SafeDrop does not take a received address on trust: it is remembered only if a computer with the same key answers there. Addresses are exchanged only with people you have written to yourself or marked with a star, and only over an encrypted connection. Someone who merely joined the same server does not get them.
 - The first contact at a direct address is now encrypted too, if the friend has version 0.3.26 or newer.
 - Server (version 0.1.1): a finished call frees its place at once. Before, the server kept it for ten more minutes, so after several short calls in a row the next one could fail to connect.
 

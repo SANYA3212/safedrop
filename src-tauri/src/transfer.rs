@@ -428,7 +428,7 @@ fn media_quota(peer_ip: &str, size: u64) -> bool {
 /// Пользователь сам писал этому человеку или в общую с ним группу. Чужих
 /// сообщений мало: написать и добавить в группу может любой незнакомец.
 /// Удалённый контакт знакомым не считается: его файл — с вопросом.
-async fn known_chat_peer(state: &crate::state::AppState, peer_ip: &str) -> bool {
+pub(crate) async fn known_chat_peer(state: &crate::state::AppState, peer_ip: &str) -> bool {
     if state.peers.lock().await.get(peer_ip).is_some_and(|p| p.hidden) {
         return false;
     }
