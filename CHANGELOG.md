@@ -17,7 +17,7 @@
 - Сервер (версия 0.1.1): закончившийся звонок сразу освобождает своё место. Раньше сервер помнил его ещё десять минут, и после нескольких коротких звонков подряд следующий мог не соединиться.
 
 ### Безопасность
-- Присланному адресу SafeDrop не верит на слово: он запоминается, только если на нём отвечает компьютер с тем же ключом. Адресами SafeDrop обменивается только с теми, кому ты писал сам или кого отметил звёздочкой, и только по зашифрованному соединению. Кто просто зашёл на тот же сервер, их не получит.
+- Присланному адресу SafeDrop не верит на слово: он запоминается, только если на нём отвечает компьютер с тем же ключом. Адресами SafeDrop обменивается только с теми, кому ты писал сам (лично или в общей группе) или кого отметил звёздочкой, и только по зашифрованному соединению. Кто просто зашёл на тот же сервер, их не получит.
 - Первое знакомство по прямому адресу теперь тоже идёт по зашифрованному соединению, если у друга версия 0.3.26 или новее.
 
 ### English
@@ -26,7 +26,7 @@
 - If a scan finds a friend who is already in your contacts through the server, no second contact appears.
 - The network adapter you chose for scanning no longer drops out of the scan when the router gives the computer a new address.
 - If there is no direct address for a friend and the server is unavailable, SafeDrop now says so.
-- SafeDrop does not take a received address on trust: it is remembered only if a computer with the same key answers there. Addresses are exchanged only with people you have written to yourself or marked with a star, and only over an encrypted connection. Someone who merely joined the same server does not get them.
+- SafeDrop does not take a received address on trust: it is remembered only if a computer with the same key answers there. Addresses are exchanged only with people you have written to yourself (privately or in a shared group) or marked with a star, and only over an encrypted connection. Someone who merely joined the same server does not get them.
 - The first contact at a direct address is now encrypted too, if the friend has version 0.3.26 or newer.
 - Server (version 0.1.1): a finished call frees its place at once. Before, the server kept it for ten more minutes, so after several short calls in a row the next one could fail to connect.
 
