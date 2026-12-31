@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><script>
+// Поддельный кадр YouTube: отвечает теми же сообщениями, что и настоящий.
+let s = { currentTime: 0, duration: 600, playerState: -1, volume: 100, muted: false, playbackRate: 1, videoData: { video_id: "", title: "" } }, ready = 0;
+const say = (event, info) => parent.postMessage(JSON.stringify({ event, info, id: 1, channel: "widget" }), "*");
+const set = (st) => { s.playerState = st; say("onStateChange", st); info(); }, info = () => say("infoDelivery", s);
+const C = { playVideo: () => set(1), pauseVideo: () => set(2), stopVideo: () => set(5), seekTo: (t) => { s.currentTime = t; info(); }, setVolume: (v) => { s.volume = v; info(); }, mute: () => { s.muted = true; info(); }, unMute: () => { s.muted = false; info(); },
+  loadVideoById: (v, t) => load(v, t, 1), cueVideoById: (v, t) => load(v, t, 5) };
+function load(v, t, st) { const id = v?.videoId || v; s.videoData = { video_id: id, title: "Ролик " + id }; s.currentTime = v?.startSeconds || t || 0; set(st); }
+addEventListener("message", (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } if (m.event === "listening" && !ready) { ready = 1; say("initialDelivery", s); say("onReady"); } if (m.event === "command") C[m.func]?.(...(m.args || [])); });
+setInterval(() => { if (s.playerState === 1) { s.currentTime += 0.5; info(); } }, 500);
+</script>

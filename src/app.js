@@ -6634,7 +6634,7 @@ $("#btn-move-loaddrop2").onclick = moveLoaddrop;
 $("#btn-save").onclick = async () => {
   const oldPort = settings.tcp_port;
   const oldUdp = settings.udp_port;
-  settings = { ...settings, device_name: $("#set-device").value, tcp_port: parseInt($("#set-port").value) || 47831, udp_enabled: $("#set-udp").checked, udp_port: parseInt($("#set-udpport").value) || 47833, stun_enabled: $("#set-stun").checked, auto_accept_trusted: $("#set-autotrust").checked, auto_accept_limit_mb: parseInt($("#set-limit").value) || 500, autostart: $("#set-autostart").checked, minimize_to_tray: $("#set-tray").checked, ctx_menu: $("#set-ctxmenu").checked, theme: collectTheme() };
+  settings = { ...settings, device_name: $("#set-device").value, tcp_port: parseInt($("#set-port").value) || 47831, udp_enabled: $("#set-udp").checked, udp_port: parseInt($("#set-udpport").value) || 47833, stun_enabled: $("#set-stun").checked, auto_accept_trusted: $("#set-autotrust").checked, auto_accept_limit_mb: settings.auto_accept_limit_mb, autostart: $("#set-autostart").checked, minimize_to_tray: $("#set-tray").checked, ctx_menu: $("#set-ctxmenu").checked, theme: collectTheme() };
   try {
     await invoke("save_settings", { settings });
     if (hostOs === "windows") { try { await invoke("set_ctx_menu", { enabled: $("#set-ctxmenu").checked }); } catch (e) { toast("Меню проводника: " + e, true); } }
@@ -6644,6 +6644,19 @@ $("#btn-save").onclick = async () => {
 $("#set-udp").onchange = (e) => { $("#set-udpport").disabled = !e.target.checked; };
 // новые звонки берут STUN из настроек сразу, без кнопки «Сохранить» в разделе сети
 $("#set-stun").onchange = (e) => { settings.stun_enabled = e.target.checked; invoke("save_settings", { settings }).catch((x) => toast("" + x, true)); };
+// разделы «Файлы» и «Система» кнопки «Сохранить» не имеют — запоминаем сразу
+for (const [id, key] of [["#set-autotrust", "auto_accept_trusted"], ["#set-autostart", "autostart"], ["#set-tray", "minimize_to_tray"]]) $(id).onchange = async (e) => {
+  const on = e.target.checked;
+  settings[key] = on;
+  try { await invoke("save_settings", { settings }); }
+  catch (err) { settings[key] = !on; e.target.checked = !on; toast("Не сохранилось: " + err, true); }
+};
+$("#set-limit").onchange = (e) => {
+  const mb = parseInt(e.target.value);
+  settings.auto_accept_limit_mb = Number.isFinite(mb) ? Math.min(100000, Math.max(0, mb)) : 500;
+  e.target.value = settings.auto_accept_limit_mb;
+  invoke("save_settings", { settings }).catch((err) => toast("Не сохранилось: " + err, true));
+};
 $("#btn-firewall").onclick = async () => {
   toast("Открываю порты… (если спросит — разреши права администратора)");
   try { const log = await invoke("open_firewall"); toast("Firewall: " + String(log).replace(/\n/g, " ")); }
@@ -6987,7 +7000,7 @@ function collectTheme() {
     message_peer_color: themeColor("th-message-peer", old.message_peer_color), input_color: themeColor("th-input", old.input_color, "rgba(0,0,0,.35)"),
   };
 }
-document.querySelectorAll("#sec-appearance input[id^='th-'], #sec-appearance select:not([id^='call-']), #th-css").forEach((el) => el.addEventListener("input", () => {
+document.querySelectorAll("#sec-appearance input[id^='th-'], #sec-appearance select:not([id^='call-']):not([id^='bg-video-']), #th-css").forEach((el) => el.addEventListener("input", () => {
   if (el.id === "th-bg-gradient-css") {
     const valid = CSS.supports("background-image", el.value);
     el.setCustomValidity(valid ? "" : "Нужно корректное выражение градиента");
@@ -7267,6 +7280,17 @@ async function ghDownloadAndApply(ver, auto = false) {
   };
   setTimeout(() => ghAutoReport().catch(() => {}), 3000);
   $("#me-update")?.addEventListener("click", ghInstall);
+  // проверить сейчас — и при снятой галочке «Искать обновления»
+  const check = $("#btn-upd-check");
+  if (check) check.onclick = async () => {
+    if (ghBusy) return;
+    check.disabled = true;
+    const st = $("#upd-gh-status");
+    st.textContent = "Проверяю…";
+    try { await ghCheck(true); } finally { check.disabled = false; }
+    if (st.textContent === "Проверяю…") st.textContent = ""; // проверять негде (демо)
+  };
+  check?.parentElement.classList.toggle("hidden", hostOs !== "windows");
   setTimeout(() => ghCheck(), 8000);
   setInterval(() => ghCheck(), 60000);
 }

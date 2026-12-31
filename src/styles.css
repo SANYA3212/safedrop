@@ -359,6 +359,8 @@ html.os-linux:not(.electron) select { -webkit-appearance: none; appearance: none
 
 /* модалки */
 .overlay { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; }
+/* вопрос «Точно?» задают и из других окон (группа) — он всегда поверх них */
+#confirm-modal { z-index: 94; }
 .overlay.hidden { display: none; }
 .modal { background: var(--panel2); border: 1px solid var(--line); box-shadow: 0 24px 70px rgba(0,0,0,.45); border-radius: 22px; padding: 34px 44px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #call-modal .modal { animation: ring 1.6s infinite; }

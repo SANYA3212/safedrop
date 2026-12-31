@@ -6,7 +6,10 @@
 
 ## [Не выпущено]
 
-## [0.3.57] — 2026-12-30
+## [0.3.57] — 2027-01-01
+
+### Добавлено
+- Кнопка «Проверить обновления» в настройках, в разделе «Обновления и о программе». Она работает, даже если галочка «Искать обновления» снята.
 
 ### Исправлено
 - Если сервер недоступен, сообщения, картинки, файлы и звонки снова идут напрямую. Раньше друг, с которым познакомились через сервер, без сервера был недоступен: SafeDrop не знал его прямого адреса. Теперь компьютеры сами сообщают друг другу адреса в домашней сети и Radmin, пока сервер работает. Нужна новая версия у обоих, вы должны были переписываться и хотя бы раз побыть на сервере одновременно. Без сервера нужна общая сеть: Radmin VPN или одна домашняя.
@@ -14,6 +17,10 @@
 - Если скан нашёл в сети друга, который уже есть в контактах через сервер, второй контакт не появляется.
 - Выбранный для скана адаптер больше не выпадает из скана, когда роутер выдал компьютеру новый адрес.
 - Если прямого адреса друга нет, а сервер недоступен, SafeDrop так и пишет.
+- «Автозапуск», «Сворачивать в трей», «Автоприём файлов от доверенных» и лимит автоприёма сохраняются сразу. Раньше после перезапуска они возвращались к старым значениям.
+- Автозапуск вместе с Windows работает. Раньше галочка ничего не делала.
+- Из группы снова можно выйти, и её можно удалить: вопрос с подтверждением открывался под окном группы.
+- Качество и частота кадров видео на фоне меняются. Раньше список сразу возвращался к старому значению.
 - Сервер (версия 0.1.1): закончившийся звонок сразу освобождает своё место. Раньше сервер помнил его ещё десять минут, и после нескольких коротких звонков подряд следующий мог не соединиться.
 
 ### Безопасность
@@ -21,6 +28,7 @@
 - Первое знакомство по прямому адресу теперь тоже идёт по зашифрованному соединению, если у друга версия 0.3.26 или новее.
 
 ### English
+- A "Check for updates" button in the settings, under "Updates and about". It works even when automatic checking is turned off.
 - When the server is unavailable, messages, pictures, files and calls go directly again. Before, a friend you met through the server could not be reached without it, because SafeDrop did not know their direct address. Now the computers tell each other their home network and Radmin addresses while the server is up. Both sides need the new version, must have written to each other, and must be on the server at the same time at least once. Without the server you still need a shared network: Radmin VPN or the same home network.
 - A friend is no longer shown as online at an address that messages cannot be sent to.
 - If a scan finds a friend who is already in your contacts through the server, no second contact appears.
@@ -28,6 +36,10 @@
 - If there is no direct address for a friend and the server is unavailable, SafeDrop now says so.
 - SafeDrop does not take a received address on trust: it is remembered only if a computer with the same key answers there. Addresses are exchanged only with people you have written to yourself (privately or in a shared group) or marked with a star, and only over an encrypted connection. Someone who merely joined the same server does not get them.
 - The first contact at a direct address is now encrypted too, if the friend has version 0.3.26 or newer.
+- "Autostart", "Minimize to tray", "Auto-accept files from trusted contacts" and the auto-accept limit are saved right away. Before, they went back to the old values after a restart.
+- Starting together with Windows works. Before, the checkbox did nothing.
+- You can leave or delete a group again: the confirmation question used to open underneath the group window.
+- The quality and frame rate of the background video can be changed. Before, the list jumped back to the old value at once.
 - Server (version 0.1.1): a finished call frees its place at once. Before, the server kept it for ten more minutes, so after several short calls in a row the next one could fail to connect.
 
 ## [0.3.56] — 2026-12-27 (hotfix)

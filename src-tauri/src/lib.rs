@@ -57,12 +57,14 @@ async fn save_settings(
         crate::state::set_lang(&s.language);
         #[cfg(target_os = "linux")]
         settings::apply_autostart(s.autostart).map_err(|e| format!("Автозапуск: {e}"))?;
+        #[cfg(windows)]
+        if s.autostart != g.autostart {
+            settings::apply_autostart(s.autostart).map_err(|e| format!("Автозапуск: {e}"))?;
+        }
         *g = s.clone();
         s
     };
     settings::persist_settings(&state);
-    #[cfg(not(target_os = "linux"))]
-    let _ = settings::apply_autostart(settings.autostart);
     let _ = app.emit("safedrop-settings", settings);
     Ok(())
 }
@@ -3151,7 +3153,8 @@ pub fn run() {
             // второй запуск сюда не доходит (single-instance), и писать ещё некому
             secure::encrypt_existing(&app.state::<AppState>().app_dir);
             settings::init_chat_saver(app.handle());
-            #[cfg(target_os = "linux")]
+            // Windows: до 0.3.57 галочка стояла, а запись не создавалась; путь мог и смениться
+            #[cfg(any(windows, target_os = "linux"))]
             if app.state::<AppState>().settings.try_lock().is_ok_and(|s| s.autostart) {
                 if let Err(e) = settings::apply_autostart(true) {
                     eprintln!("SafeDrop: не удалось обновить автозапуск: {e}");

@@ -1607,6 +1607,14 @@ fn notify_impl(title: &str, body: &str, _icon: Option<String>) {
 
 #[cfg(not(target_os = "android"))]
 fn notify_impl(title: &str, body: &str, icon: Option<String>) {
+    // проверочная копия уведомлений на экран не выводит: тестер читает их из файла
+    if let Some(dir) = crate::settings::test_instance_dir() {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("notify.log")) {
+            let _ = writeln!(f, "{}", serde_json::json!({ "title": title, "body": body }));
+        }
+        return;
+    }
     let mut n = notify_rust::Notification::new();
     n.summary(title);
     n.body(body);

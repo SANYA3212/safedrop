@@ -728,6 +728,8 @@ export const EN = {
 "Приём": "Receive",
 "Пробел": "Space",
 "Проверить уведомление": "Test notification",
+"Проверить обновления": "Check for updates",
+"Проверяю…": "Checking…",
 "Проверка микрофона": "Microphone test",
 "Проверь, что микрофон не выключен в настройках звука системы (PipeWire / PulseAudio, например pavucontrol).": "Check that the microphone isn't muted in the system sound settings (PipeWire / PulseAudio, e.g. pavucontrol).",
 "Продолжить": "Continue",

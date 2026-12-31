@@ -290,27 +290,59 @@ fn desktop_exec(exe: &std::path::Path) -> Result<String, String> {
     Ok(format!("env -- \"{}\"", quoted.replace('\\', "\\\\")))
 }
 
-/// Autostart via Startup folder shortcut (stub v1: .bat launcher).
-/// Creates/removes %APPDATA%/Microsoft/Windows/Start Menu/Programs/Startup/SafeDrop.bat
+/// Автозапуск Windows: значение SafeDrop в разделе Run текущего пользователя. Удаление программы
+/// стирает его само (установщик Tauri чистит значение с именем продукта).
 #[cfg(windows)]
 pub fn apply_autostart(enabled: bool) -> Result<(), String> {
-    let startup = dirs::config_dir()
-        .map(|p| {
-            p.ancestors().nth(3).unwrap_or(p.as_path()).to_path_buf()
-                .join("Microsoft").join("Windows").join("Start Menu")
-                .join("Programs").join("Startup")
-        })
-        .ok_or("no startup dir")?;
-    let bat = startup.join("SafeDrop.bat");
-    if enabled {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let content = format!("@echo off\r\nstart \"\" \"{}\"\r\n", exe.display());
-        std::fs::create_dir_all(&startup).map_err(|e| e.to_string())?;
-        std::fs::write(&bat, content).map_err(|e| e.to_string())?;
-    } else if bat.exists() {
-        let _ = std::fs::remove_file(&bat);
+    // проверочный экземпляр не трогает автозапуск установленного SafeDrop
+    if test_instance_dir().is_some() {
+        return Ok(());
     }
-    Ok(())
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let command = format!("\"{}\"", exe.display());
+    set_run_value(r"Software\Microsoft\Windows\CurrentVersion\Run", enabled.then_some(command.as_str()))
+}
+
+#[cfg(windows)]
+fn set_run_value(key: &str, command: Option<&str>) -> Result<(), String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+    let (key, name) = (HSTRING::from(key), HSTRING::from("SafeDrop"));
+    match command {
+        Some(command) => {
+            let wide: Vec<u16> = command.encode_utf16().chain(Some(0)).collect();
+            let bytes = (wide.len() * 2) as u32;
+            unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, &name, REG_SZ.0, Some(wide.as_ptr().cast()), bytes) }
+                .ok().map_err(|e| e.to_string())
+        }
+        None => {
+            let r = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, &name) };
+            if r == ERROR_FILE_NOT_FOUND { return Ok(()); }
+            r.ok().map_err(|e| e.to_string())
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod autostart_tests {
+    use super::set_run_value;
+
+    #[test]
+    fn run_value_is_written_and_removed() {
+        // отдельный ключ: настоящий автозапуск тест не трогает
+        let key = format!(r"Software\SafeDrop-test-{}", std::process::id());
+        let query = || {
+            let out = std::process::Command::new("reg").args(["query", &format!(r"HKCU\{key}"), "/v", "SafeDrop"]).output().unwrap();
+            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+        };
+        set_run_value(&key, Some(r#""C:\Program Files\SafeDrop\safedrop.exe""#)).unwrap();
+        assert!(query().unwrap().contains(r#""C:\Program Files\SafeDrop\safedrop.exe""#));
+        set_run_value(&key, None).unwrap();
+        assert!(query().is_none());
+        set_run_value(&key, None).unwrap(); // уже выключен — не ошибка
+        let _ = std::process::Command::new("reg").args(["delete", &format!(r"HKCU\{key}"), "/f"]).output();
+    }
 }
 
 #[cfg(test)]

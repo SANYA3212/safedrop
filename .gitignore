@@ -4,6 +4,8 @@ update/
 node_modules/
 *.mjs
 !src/vendor/**/*.mjs
+!tester/**/*.mjs
+tester/out/
 src-shell/target/
 *.log
 
